@@ -1365,6 +1365,14 @@ export function installRendererBindingProbe(
       return;
     }
     const onSelectRole = (roleSlug: string): void => {
+      const mounted = [...mountedByComposer.values()].find((item) => item.control === control);
+      if (mounted && draftRoleBinding(mounted.modelTarget)?.role.slug === roleSlug) {
+        clearDraftRole(mounted.modelTarget);
+        controller.clearPendingSubmission(mounted.composer);
+        applyComposerAgent(mounted.composer);
+        renderMounted(mounted);
+        return;
+      }
       const role = cachedPickerRoles.find(({ slug }) => slug === roleSlug);
       if (!role) return;
       void desktopSurfaces?.openRoleDraft(role).catch((error: unknown) => {
@@ -1637,12 +1645,10 @@ export function installRendererBindingProbe(
   const notifySubmission = (composer: Element, trigger: SubmissionTrigger): void => {
     const mounted = mountedByComposer.get(composer);
     if (mounted) pendingDefaultPreferences.set(controller.get(mounted.composer).composerId, false);
-    const state = controller.recordSubmission(composer);
+    const hasRole = Boolean(draftRoleBinding(mounted?.modelTarget ?? null));
+    const state = controller.recordSubmission(composer, !hasRole);
     // Follow-ups in an existing Thread must not change which Agent a new Thread starts with.
-    const remembersDraft = shouldPersistNewThreadConfigurationSelection(
-      state.phase,
-      Boolean(draftRoleBinding(mounted?.modelTarget ?? null)),
-    );
+    const remembersDraft = shouldPersistNewThreadConfigurationSelection(state.phase, hasRole);
     const preferenceStorage = rendererNewThreadPreferenceStorage(activeModelHostId(composer));
     if (remembersDraft) writeNewThreadAgentPreference(state.agent, preferenceStorage);
     if (remembersDraft && state.agent !== "codex") {
@@ -2172,7 +2178,7 @@ export function installRendererBindingProbe(
     const model = controller.modelForAgent(composer, agent);
     const hasConcreteModel = model !== undefined;
     const deferPrewarm =
-      agent !== "codex" && draftRoleBinding(mounted?.modelTarget ?? null)?.role.harnessId === agent;
+      agent !== "codex" && Boolean(draftRoleBinding(mounted?.modelTarget ?? null));
     const thinkingOptionId =
       agent !== "codex" && hasConcreteModel
         ? controller.thinkingOptionForAgent(composer, agent)
@@ -2225,10 +2231,9 @@ export function installRendererBindingProbe(
     clearHostAppliedDraftKeys(mounted.hostId);
     const args = [agent, model, thinkingOptionId, permissionModeId, mounted.composer] as const;
     return applyComposerModelWrite(mounted.modelTarget, () => {
-      const applied =
-        draftRoleBinding(mounted.modelTarget)?.role.harnessId === agent
-          ? applyAdapterAgent?.(...args, { deferPrewarm: true })
-          : applyAdapterAgent?.(...args);
+      const applied = draftRoleBinding(mounted.modelTarget)
+        ? applyAdapterAgent?.(...args, { deferPrewarm: true })
+        : applyAdapterAgent?.(...args);
       return applied ?? false;
     });
   };
@@ -3586,7 +3591,17 @@ export function installRendererBindingProbe(
       },
       clearPrewarm: async () => {
         await clearDraftPrewarm(mounted.composer);
-        onRoleReady?.(restoredDefaults);
+        if (onRoleReady) {
+          onRoleReady(restoredDefaults);
+        } else if (agent !== state.agent) {
+          const binding = draftRoleBinding(mounted.modelTarget);
+          if (binding) {
+            controller.clearConfiguration(mounted.composer);
+            binding.configurationPending = false;
+            binding.nativeSettings?.restore();
+            binding.nativeSettings = undefined;
+          }
+        }
       },
     });
     renderMounted(mounted);
@@ -4668,7 +4683,6 @@ export function installRendererBindingProbe(
       (agent) => {
         const mounted = mountedByComposer.get(composer);
         if (!composer.isConnected || !mounted || controller.isSwitching(composer)) return;
-        if (clearDraftRole(mounted.modelTarget)) renderMounted(mounted);
         void switchComposerAgent(mounted, agent, "allow");
       },
       (agent) => openInstallPage(activeModelHostId(composer), agent),

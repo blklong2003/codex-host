@@ -12,6 +12,45 @@ import {
 } from "../src/renderer-agent-picker.js";
 
 describe("Renderer Agent picker presentation", () => {
+  it("shows the selected Role and current Agent together after switching Harnesses", () => {
+    const picker = mountRendererAgentPicker(
+      "composer",
+      ["codex", "pi"],
+      () => {},
+      () => {},
+    );
+    const role = {
+      slug: "reviewer",
+      name: "Reviewer",
+      avatar: "builtin:reviewer-otter",
+      accentColor: "sage" as const,
+    };
+    picker.setRoles?.([{ ...role, harnessId: "codex" }], () => {});
+    try {
+      renderRendererAgentPicker(
+        picker,
+        { agent: "pi", phase: "draft" },
+        "ready",
+        false,
+        { pi: "ready" },
+        null,
+        false,
+        false,
+        role,
+      );
+      const option = picker.menu.querySelector<HTMLButtonElement>(
+        '[data-codexhost-picker-role="reviewer"]',
+      );
+      expect(option?.getAttribute("aria-checked")).toBe("true");
+      expect(option?.textContent).toContain("pi");
+      expect(option?.textContent).not.toContain("Codex");
+      expect(picker.options.pi?.button.getAttribute("aria-checked")).toBe("true");
+      expect(picker.trigger.title).toContain("Reviewer");
+    } finally {
+      picker.dispose();
+    }
+  });
+
   it("leaves an unchanged picker alone and updates installation and error states", () => {
     const picker = mountRendererAgentPicker(
       "composer",

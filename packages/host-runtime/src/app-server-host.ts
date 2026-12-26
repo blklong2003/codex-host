@@ -4220,13 +4220,7 @@ export class AppServerHost {
         try {
           if (fromDesktopDraft) {
             const route = decodeCreateRoute(request);
-            if ((route?.harnessId ?? "codex") !== role.harnessId) {
-              await this.#writer.json(
-                rpcError(request, -32078, `Role '${slug.data}' uses a different Harness`),
-              );
-              return;
-            }
-            if (role.harnessId !== "codex") {
+            if (route && route.harnessId !== "codex") {
               // The shared owner interprets the original draft selection.
               externalDesktopRoleParams = request.params as JsonObject;
             }

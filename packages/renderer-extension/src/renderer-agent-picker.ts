@@ -127,7 +127,7 @@ export interface RendererAgentPickerControl {
     onSelectRole: (roleSlug: string) => void,
     onManageRoles?: () => void,
   ): void;
-  setSelectedRole?(slug: string | undefined): void;
+  setSelectedRole?(slug: string | undefined, agent: RendererAgent): void;
   setSettingsEntry?(entry: PickerSettingsEntry | null): void;
   setSpinnerActive?(active: boolean): void;
   setBoundHandoff(agent: RendererAgent | null, showSameHandoff: boolean): void;
@@ -840,6 +840,7 @@ export function mountRendererAgentPicker(
   let currentSelectRole: ((roleSlug: string) => void) | null = null;
   let currentManageRoles: (() => void) | undefined;
   let selectedRoleSlug: string | undefined;
+  let selectedRoleAgent: RendererAgent | undefined;
 
   const renderRolesSection = (): void => {
     const visible =
@@ -888,8 +889,9 @@ export function mountRendererAgentPicker(
       const btn = document.createElement("button");
       const selected = role.slug === selectedRoleSlug;
       btn.type = "button";
-      btn.setAttribute("role", "menuitem");
-      if (selected) btn.setAttribute("aria-current", "true");
+      btn.setAttribute("role", "menuitemcheckbox");
+      btn.setAttribute("aria-checked", String(selected));
+      if (selected) btn.title = isZh ? "再次点击取消角色绑定" : "Click again to clear this Role";
       btn.setAttribute("data-codexhost-picker-role", role.slug);
       btn.style.display = "flex";
       btn.style.alignItems = "center";
@@ -949,9 +951,10 @@ export function mountRendererAgentPicker(
       nameEl.style.whiteSpace = "nowrap";
       btn.append(nameEl);
 
-      const plugin = plugins.find((item) => item.id === role.harnessId);
+      const harnessId = (selected ? selectedRoleAgent : undefined) ?? role.harnessId;
+      const plugin = plugins.find((item) => item.id === harnessId);
       const harnessTag = document.createElement("span");
-      harnessTag.textContent = rendererAgentLabel(role.harnessId as RendererAgent, plugin);
+      harnessTag.textContent = rendererAgentLabel(harnessId, plugin);
       harnessTag.style.fontSize = "10.5px";
       harnessTag.style.opacity = "0.55";
       harnessTag.style.flex = "none";
@@ -1165,9 +1168,10 @@ export function mountRendererAgentPicker(
       currentManageRoles = onManageRoles;
       renderRolesSection();
     },
-    setSelectedRole(slug) {
-      if (selectedRoleSlug === slug) return;
+    setSelectedRole(slug, agent) {
+      if (selectedRoleSlug === slug && selectedRoleAgent === agent) return;
       selectedRoleSlug = slug;
+      selectedRoleAgent = agent;
       renderRolesSection();
     },
     setSettingsEntry(entry) {
@@ -1248,7 +1252,7 @@ export function renderRendererAgentPicker(
   control.updateAvailability(availability);
   control.setBoundHandoff(boundHandoff ? state.agent : null, boundHandoff && !hasOtherReady);
   const draftRole = state.phase === "draft" ? role?.slug : undefined;
-  control.setSelectedRole?.(draftRole);
+  control.setSelectedRole?.(draftRole, state.agent);
   const iconKey = role
     ? JSON.stringify([state.agent, role.slug, role.avatar, role.accentColor, role.avatarUrl])
     : state.agent;
@@ -1301,7 +1305,7 @@ export function renderRendererAgentPicker(
   for (const agent of control.agents) {
     const option = control.options[agent];
     if (!option) continue;
-    const selected = agent === state.agent && draftRole === undefined;
+    const selected = agent === state.agent;
     const externalAgent = agent !== "codex" ? (agent as ExternalRendererAgent) : null;
     const showInstall = externalAgent !== null && view.downloadVisible[externalAgent] === true;
     const showError = externalAgent !== null && view.errorVisible[externalAgent] === true;

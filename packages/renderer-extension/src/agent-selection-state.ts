@@ -262,9 +262,9 @@ export class DraftAgentController<Composer extends object> {
     this.#pendingSubmissions.delete(this.#state(composer));
   }
   /** Only a draft's submission creates a Thread, so only it sets the next new-Thread Agent. */
-  recordSubmission(composer: Composer): Readonly<DraftComposerState> {
+  recordSubmission(composer: Composer, rememberAgent = true): Readonly<DraftComposerState> {
     const state = this.#state(composer);
-    if (state.phase === "draft") this.#lastSubmittedAgent = state.agent;
+    if (rememberAgent && state.phase === "draft") this.#lastSubmittedAgent = state.agent;
     return state;
   }
   transfer(

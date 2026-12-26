@@ -181,9 +181,11 @@ it("serves Role CRUD and injects the creation-time Role only on an external Thre
 it.each([
   { desktopThinking: undefined, expectedThinking: "high" },
   { desktopThinking: "off", expectedThinking: "off" },
+  { roleHarness: "codex", desktopThinking: "off", expectedThinking: "off" },
+  { roleHarness: "claude-code", desktopThinking: "off", expectedThinking: "off" },
 ])(
-  "uses the external Desktop draft's confirmed settings with thinking $desktopThinking",
-  async ({ desktopThinking, expectedThinking }) => {
+  "uses the external Desktop draft's settings for Role Harness $roleHarness and Thinking $desktopThinking",
+  async ({ roleHarness, desktopThinking, expectedThinking }) => {
     const fixture = createFixture();
     const call = client(fixture);
     try {
@@ -192,6 +194,7 @@ it.each([
         (
           await call(ROLES_SAVE_METHOD, {
             ...input,
+            harnessId: roleHarness ?? input.harnessId,
             model: "fake-model-v1.secondary",
             thinkingOptionId: "low",
           })
@@ -219,50 +222,71 @@ it.each([
   },
 );
 
-it("keeps an external Desktop role's default Thinking when the shared Host owns creation", async () => {
-  const owner = createFixture();
-  const bridge = new SharedThreadBridge({
-    delegateCreates: true,
-    diagnose: () => undefined,
-    connect: async () => ({
-      request: async (method, params) =>
-        (await owner.host.handleClientRequest(method, params)) as JsonObject,
-      respond: async () => undefined,
-      subscribe: () => () => undefined,
-      close: () => undefined,
-      closed: new Promise<void>(() => {}),
-    }),
-  });
-  const desktop = createFixture({ sharedThreads: bridge });
-  try {
-    await Promise.all([owner.ready, desktop.ready]);
-    const desktopCall = client(desktop);
-    const configured = {
-      ...input,
-      slug: "reviewer",
-      model: "fake-model-v1.secondary",
-      thinkingOptionId: "low",
-    };
-    await client(owner)(ROLES_SAVE_METHOD, configured);
-    await desktopCall(ROLES_SAVE_METHOD, configured);
-    const result = await desktopCall("thread/start", {
-      model: encodeHarnessPluginRoute({ harnessId: "pi", model: { id: input.model } }),
-      cwd: "/synthetic",
-      config: { codexhostRoleSlug: configured.slug, model_reasoning_effort: "low" },
+it.each(["pi", "codex", "claude-code"])(
+  "keeps the Desktop draft's settings for a %s Role when the shared Host owns creation",
+  async (roleHarness) => {
+    const owner = createFixture();
+    const bridge = new SharedThreadBridge({
+      delegateCreates: true,
+      diagnose: () => undefined,
+      connect: async () => ({
+        request: async (method, params) =>
+          (await owner.host.handleClientRequest(method, params)) as JsonObject,
+        respond: async () => undefined,
+        subscribe: () => () => undefined,
+        close: () => undefined,
+        closed: new Promise<void>(() => {}),
+      }),
     });
-    expect(result).toMatchObject({
-      result: { thread: { roleSnapshot: { ...snapshot, slug: configured.slug } } },
-    });
-    expect(desktop.adapter.sessions).toHaveLength(0);
-    expect(owner.adapter.sessions[0]?.initialState).toMatchObject({
-      effectiveModel: { id: input.model },
-      effectiveThinkingOptionId: "high",
-    });
-  } finally {
-    await stopFixture(desktop);
-    await stopFixture(owner);
-  }
-});
+    const desktop = createFixture({ sharedThreads: bridge });
+    try {
+      await Promise.all([owner.ready, desktop.ready]);
+      const ownerCall = client(owner);
+      const desktopCall = client(desktop);
+      const configured = {
+        ...input,
+        harnessId: roleHarness,
+        slug: "reviewer",
+        model: "fake-model-v1.secondary",
+        thinkingOptionId: "low",
+      };
+      await ownerCall(ROLES_SAVE_METHOD, configured);
+      await desktopCall(ROLES_SAVE_METHOD, configured);
+      const result = await desktopCall("thread/start", {
+        model: encodeHarnessPluginRoute({ harnessId: "pi", model: { id: input.model } }),
+        cwd: "/synthetic",
+        config: { codexhostRoleSlug: configured.slug, model_reasoning_effort: "low" },
+      });
+      expect(result).toMatchObject({
+        result: { thread: { roleSnapshot: { ...snapshot, slug: configured.slug } } },
+      });
+      expect(desktop.adapter.sessions).toHaveLength(0);
+      expect(owner.adapter.sessions[0]?.initialState).toMatchObject({
+        effectiveModel: { id: input.model },
+        effectiveThinkingOptionId: "high",
+      });
+      const threadId = hostThreadIdSchema.parse(
+        ((result.result as JsonObject).thread as JsonObject).id,
+      );
+      const turn = await ownerCall("turn/start", {
+        threadId,
+        input: [{ type: "text", text: "Check this" }],
+      });
+      expect(turn).toHaveProperty("result.turn.id");
+      const turnId = String(((turn.result as JsonObject).turn as JsonObject).id);
+      const session = owner.adapter.sessions[0]!;
+      await owner.collector.waitFor((message) => turnEvent(message, "turn/started", turnId));
+      session.succeedTurn();
+      await owner.collector.waitFor((message) => turnEvent(message, "turn/completed", turnId));
+      const native = await session.readSnapshot();
+      if (!native.ok) throw new Error(native.error.message);
+      expect(native.value.turns[0]?.input[0]?.text).toBe(`${envelope}\n\nCheck this`);
+    } finally {
+      await stopFixture(desktop);
+      await stopFixture(owner);
+    }
+  },
+);
 
 it("creates a native Codex Role Thread from a Desktop draft with hidden instructions and rewrites a parent Role mention without leaking its prompt", async () => {
   const fixture = createFixture();
@@ -313,6 +337,7 @@ it("creates a native Codex Role Thread from a Desktop draft with hidden instruct
     expect(await starting).toMatchObject({
       result: { thread: { roleSnapshot: { ...snapshot, slug: "reviewer" } } },
     });
+    await call(ROLES_SAVE_METHOD, { ...input, slug: "reviewer" });
     for (const [index, selection] of [{ model: "native-default-thinking" }, {}].entries()) {
       const creating = call("thread/start", {
         cwd: "/synthetic",
