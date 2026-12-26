@@ -171,9 +171,31 @@ it("tracks, clears, validates, and forwards roleSlug on remote project drafts", 
   assert.equal(legacyStart.kind, "startSelected");
   assert.equal(decodeHarnessPluginRoute(legacyStart.model)?.thinkingOptionId, "legacy-high");
 
-  // Switching to a plain Harness without roleSlug clears the Role.
+  // Switching Harness without roleSlug keeps the Role while the new Harness's
+  // Model and Thinking selection replaces the previous Harness's settings.
+  await draft.select({ provider: "codex", model: "gpt-5.4" }, catalogLoader);
+  assert.equal(draft.summary().projections.values.draftRoleSlug, "reviewer");
+  assert.deepEqual(await draft.startOperation(catalogLoader), {
+    kind: "startSelected",
+    ...target,
+    harnessId: "codex",
+    model: "gpt-5.4",
+    roleSlug: "reviewer",
+    thinkingOptionId: null,
+  });
+  // An omitted roleSlug keeps the Role but does not relax validation of the new Harness's model.
+  await assert.rejects(
+    draft.select(
+      { provider: "codex", model: "gpt-5.4", reasoningEffort: "legacy-high" },
+      catalogLoader,
+    ),
+    (error: { code?: string }) => error.code === "session/model-unavailable",
+  );
+  assert.equal(draft.summary().projections.values.draftRoleSlug, "reviewer");
+
+  // The kept Role can still be cleared explicitly after the Harness switch.
   await draft.select(
-    { provider: "codex", model: "gpt-5.4", reasoningEffort: "high" },
+    { provider: "codex", model: "gpt-5.4", reasoningEffort: "high", roleSlug: null },
     catalogLoader,
   );
   assert.equal(draft.summary().projections.values.draftRoleSlug, null);

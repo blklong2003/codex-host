@@ -8,7 +8,11 @@ import { describe, expect, it, vi } from "vitest";
 import { Context } from "@deepseek-ai/cordis";
 import type { ModelCatalogDirectory } from "../src/client/catalog.ts";
 import { ModelDirectory } from "../src/client/directory.ts";
-import { AgentRoleStore, roleModelSelection } from "../src/client/roles.ts";
+import {
+  AgentRoleStore,
+  clearRoleModelSelection,
+  roleModelSelection,
+} from "../src/client/roles.ts";
 import { ModelDirectoryResolver } from "../src/client/service.ts";
 
 it("shares concurrent Role reads but refetches after an explicit invalidation", async () => {
@@ -564,6 +568,44 @@ describe("ModelDirectory non-blank projection handling", () => {
     expect(requests[3]).toEqual({ provider: "codex", model: "gpt-6.2-sol", roleSlug: null });
     gates[3]!.resolve({ ok: true, value: undefined });
     await clearRole;
+
+    // A queued Role bind or clear survives a subsequent cross-provider Harness switch.
+    const crossInFlight = directory.select({ provider: "codex", model: "gpt-6.2-sol" });
+    const crossBind = directory.select({ provider: "codex", model: "gpt-6.2-sol" }, "lead");
+    const crossHarness = directory.select({
+      provider: "antigravity-cli",
+      model: "gemini-4-neon",
+    });
+    gates[4]!.resolve({ ok: true, value: undefined });
+    await crossInFlight;
+    await crossBind;
+    expect(requests[5]).toEqual({
+      provider: "antigravity-cli",
+      model: "gemini-4-neon",
+      roleSlug: "lead",
+    });
+    gates[5]!.resolve({ ok: true, value: undefined });
+    await crossHarness;
+
+    const crossClearInFlight = directory.select({
+      provider: "antigravity-cli",
+      model: "gemini-4-neon",
+    });
+    const crossClear = directory.select(
+      { provider: "antigravity-cli", model: "gemini-4-neon" },
+      null,
+    );
+    const crossAfterClear = directory.select({ provider: "codex", model: "gpt-6.2-sol" });
+    gates[6]!.resolve({ ok: true, value: undefined });
+    await crossClearInFlight;
+    await crossClear;
+    expect(requests[7]).toEqual({
+      provider: "codex",
+      model: "gpt-6.2-sol",
+      roleSlug: null,
+    });
+    gates[7]!.resolve({ ok: true, value: undefined });
+    await crossAfterClear;
     directory.dispose();
   });
 });
@@ -813,5 +855,84 @@ describe("ModelDirectoryResolver per-session catalog isolation", () => {
     ).toEqual(["gemini-3.1-pro", "gemini-4-neon"]);
 
     for (const dispose of disposers) dispose();
+  });
+});
+
+describe("clearRoleModelSelection", () => {
+  const group: ModelCatalog["groups"][number] = {
+    id: "fake",
+    name: "Fake",
+    defaultModelId: "native",
+    models: [
+      {
+        id: "native",
+        name: "Native",
+        fastModel: "native~fast",
+        reasoning: {
+          efforts: [
+            { id: "low", name: "Low" },
+            { id: "high", name: "High" },
+          ],
+          defaultEffort: "low",
+        },
+      },
+      {
+        id: "plain",
+        name: "Plain",
+      },
+    ],
+  };
+
+  it("keeps catalog-valid model, fast route, and thinking effort (including omitted effort)", () => {
+    expect(
+      clearRoleModelSelection(
+        { provider: "fake", model: "native", reasoningEffort: "high" },
+        group,
+        { provider: "fake", model: "plain" },
+      ),
+    ).toEqual({ provider: "fake", model: "native", reasoningEffort: "high" });
+
+    expect(
+      clearRoleModelSelection(
+        { provider: "fake", model: "native~fast", reasoningEffort: "low" },
+        group,
+      ),
+    ).toEqual({ provider: "fake", model: "native~fast", reasoningEffort: "low" });
+
+    expect(clearRoleModelSelection({ provider: "fake", model: "native" }, group)).toEqual({
+      provider: "fake",
+      model: "native",
+    });
+  });
+
+  it("falls back when clearing a Role with a custom Role-only model or unsupported effort", () => {
+    expect(
+      clearRoleModelSelection(
+        { provider: "fake", model: "custom/role-only", reasoningEffort: "legacy-high" },
+        group,
+        { provider: "fake", model: "native", reasoningEffort: "high" },
+      ),
+    ).toEqual({ provider: "fake", model: "native", reasoningEffort: "high" });
+
+    expect(
+      clearRoleModelSelection(
+        { provider: "fake", model: "custom/role-only", reasoningEffort: "legacy-high" },
+        group,
+      ),
+    ).toEqual({ provider: "fake", model: "native", reasoningEffort: "low" });
+
+    expect(
+      clearRoleModelSelection(
+        { provider: "fake", model: "native", reasoningEffort: "legacy-high" },
+        group,
+      ),
+    ).toEqual({ provider: "fake", model: "native", reasoningEffort: "low" });
+
+    expect(
+      clearRoleModelSelection(
+        { provider: "fake", model: "plain", reasoningEffort: "legacy-high" },
+        group,
+      ),
+    ).toEqual({ provider: "fake", model: "plain" });
   });
 });

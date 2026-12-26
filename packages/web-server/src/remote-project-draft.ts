@@ -235,7 +235,7 @@ export class RemoteProjectDraft {
     };
     this.selectedHarnessName = group.name;
     if (typeof roleSlug === "string") this.roleSlug = roleSlug;
-    else if (roleSlug === null || group.id !== previous?.provider) delete this.roleSlug;
+    else if (roleSlug === null) delete this.roleSlug;
   }
   get permissionModes() {
     return this.permissions?.view.catalog?.modes;

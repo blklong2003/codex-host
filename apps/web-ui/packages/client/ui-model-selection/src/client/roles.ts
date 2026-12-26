@@ -248,3 +248,54 @@ export function roleModelSelection(
     ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
   };
 }
+
+/**
+ * Build a catalog-valid selection when clearing a draft Role on the active Harness.
+ * Preserves the current model and thinking effort when valid in the catalog; falls
+ * back to the Harness's remembered, default, or first catalog model and a compatible
+ * thinking option when the Role carried a custom model or unsupported effort.
+ */
+export function clearRoleModelSelection(
+  current: ModelSelection,
+  group: ModelProviderGroup | undefined,
+  remembered?: ModelSelection,
+): ModelSelection {
+  const models = group?.models ?? [];
+  if (models.length === 0) return current;
+  const findCatalogModel = (modelKey: string) =>
+    models.find((m) => m.id === modelKey) ?? models.find((m) => isModelRoute(m, modelKey));
+  const currentCatalogModel = findCatalogModel(current.model);
+  const rememberedModelKey = remembered?.model;
+  const rememberedCatalogModel =
+    rememberedModelKey === undefined ? undefined : findCatalogModel(rememberedModelKey);
+  const defaultModelKey = group?.defaultModelId;
+  const defaultCatalogModel =
+    defaultModelKey === undefined ? undefined : findCatalogModel(defaultModelKey);
+  const resolved =
+    currentCatalogModel !== undefined
+      ? { id: current.model, reasoning: currentCatalogModel.reasoning }
+      : rememberedCatalogModel !== undefined && rememberedModelKey !== undefined
+        ? { id: rememberedModelKey, reasoning: rememberedCatalogModel.reasoning }
+        : defaultCatalogModel !== undefined && defaultModelKey !== undefined
+          ? { id: defaultModelKey, reasoning: defaultCatalogModel.reasoning }
+          : { id: models[0]!.id, reasoning: models[0]!.reasoning };
+  const efforts = resolved.reasoning?.efforts ?? [];
+  const validCurrentEffort =
+    current.reasoningEffort !== undefined &&
+    efforts.some((option) => option.id === current.reasoningEffort)
+      ? current.reasoningEffort
+      : undefined;
+  const fallbackEffort =
+    (efforts.some((option) => option.id === remembered?.reasoningEffort)
+      ? remembered?.reasoningEffort
+      : undefined) ?? resolved.reasoning?.defaultEffort;
+  const reasoningEffort =
+    currentCatalogModel !== undefined && current.reasoningEffort === undefined
+      ? undefined
+      : (validCurrentEffort ?? fallbackEffort);
+  return {
+    provider: current.provider,
+    model: resolved.id,
+    ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+  };
+}

@@ -422,15 +422,19 @@ export function applyDraftSelectionMutation(
   const { before, nextSelection, requestedEffort, roleSlug } = input;
   const hadRole = draft.roleSlug !== undefined;
   const previousRoleSlug = draft.roleSlug;
+  const providerChanged = before.provider !== nextSelection.provider;
+  const explicitlyClearedThinking =
+    (requestedEffort as string | null | undefined) === null || requestedEffort === "";
   const explicitThinkingClear =
-    (requestedEffort as string | null | undefined) === null ||
-    requestedEffort === "" ||
-    (requestedEffort !== undefined && nextSelection.reasoningEffort === undefined) ||
-    (before.reasoningEffort !== undefined && nextSelection.reasoningEffort === undefined);
+    explicitlyClearedThinking ||
+    (!providerChanged &&
+      ((requestedEffort !== undefined && nextSelection.reasoningEffort === undefined) ||
+        (before.reasoningEffort !== undefined && nextSelection.reasoningEffort === undefined)));
   draft.selection = nextSelection;
   draft.explicitSelection = true;
   if (typeof roleSlug === "string") draft.roleSlug = roleSlug;
-  else if (roleSlug === null || before.provider !== nextSelection.provider) delete draft.roleSlug;
+  else if (roleSlug === null) delete draft.roleSlug;
+  if (providerChanged && !explicitThinkingClear) delete draft.thinkingCleared;
   if (nextSelection.reasoningEffort !== undefined || draft.roleSlug === undefined) {
     delete draft.thinkingCleared;
   } else if (explicitThinkingClear) {

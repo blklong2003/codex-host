@@ -24,7 +24,8 @@
   padding: 0;
 }
 
-:global([data-phone-toolbar]) .harnessSeat .roleTriggerName {
+:global([data-phone-toolbar]) .harnessSeat .roleTriggerName,
+:global([data-phone-toolbar]) .harnessSeat .roleTriggerHarness {
   display: none;
 }
 
@@ -153,10 +154,10 @@
   border-radius: var(--dsw-radius-sm);
 }
 
-/* A bound Role shows its portrait and name; the plain Harness trigger stays icon-only. */
+/* A bound Role shows its portrait, name, and active Harness icon; the plain trigger stays icon-only. */
 .trigger.roleTrigger {
   width: auto;
-  max-width: 168px;
+  max-width: 196px;
   gap: 6px;
   padding: 0 8px 0 2px;
   border-radius: 14px;
@@ -171,6 +172,16 @@
     500 12px/16px system-ui,
     sans-serif;
   color: var(--dsw-alias-label-primary);
+}
+
+.roleTriggerHarness {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  opacity: 0.88;
 }
 
 .roleIcon {

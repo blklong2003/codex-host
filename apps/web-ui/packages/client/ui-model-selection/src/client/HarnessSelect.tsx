@@ -16,7 +16,12 @@ import {
 import type { PropsLocale } from "@deepseek-ai/dsh-client-ui-slots";
 import type { ThreadRoleSnapshot } from "@codexhost/shared-contracts";
 import { buildHarnessMenuLayout, type HarnessMenuEntry } from "./harness-menu.ts";
-import { roleModelSelection, type AgentRole, type AgentRoleState } from "./roles.ts";
+import {
+  clearRoleModelSelection,
+  roleModelSelection,
+  type AgentRole,
+  type AgentRoleState,
+} from "./roles.ts";
 import type { HarnessHandoffStatus, ModelSelectInjected } from "./slots.ts";
 import css from "./HarnessSelect.module.css";
 
@@ -240,27 +245,40 @@ export function HarnessSelect({
   const chooseRole = async (role: AgentRole): Promise<void> => {
     if (locked || busy || !draftMode) return;
     if (role.slug === draftRoleSlug) {
-      close();
+      if (state.current !== null) {
+        const currentGroup = state.harnesses.find(
+          (candidate) => candidate.id === state.current?.provider,
+        );
+        await submit(
+          clearRoleModelSelection(
+            state.current,
+            currentGroup,
+            state.rememberedSelections?.[state.current.provider],
+          ),
+          null,
+        );
+      } else {
+        close();
+      }
       return;
     }
     const group = state.harnesses.find((candidate) => candidate.id === role.harnessId);
     const selection = roleModelSelection(role, group, state.rememberedSelections?.[role.harnessId]);
-    if (group === undefined || selection === undefined) {
-      report(t("roles.harnessUnavailable", { harness: harnessName(role.harnessId) ?? "" }));
+    if (group !== undefined && selection !== undefined) {
+      await submit(selection, role.slug);
       return;
     }
-    await submit(selection, role.slug);
+    if (state.current !== null) {
+      await submit(state.current, role.slug);
+      return;
+    }
+    report(t("roles.harnessUnavailable", { harness: harnessName(role.harnessId) ?? "" }));
   };
 
   const chooseDraft = async (id: string): Promise<void> => {
     if (locked || busy || (boundHarnessId !== null && id !== boundHarnessId)) return;
-    // A plain Harness row always unbinds a draft Role, even on the same Harness.
-    if (id === currentId && draftRoleSlug === null) {
+    if (id === currentId) {
       close();
-      return;
-    }
-    if (id === currentId && state.current !== null) {
-      await submit(state.current, null);
       return;
     }
     const group = state.harnesses.find((candidate) => candidate.id === id);
@@ -274,14 +292,11 @@ export function HarnessSelect({
       ? remembered?.reasoningEffort
       : undefined;
     const reasoningEffort = rememberedEffort ?? model.reasoning?.defaultEffort;
-    await submit(
-      {
-        provider: id,
-        model: model.id,
-        ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
-      },
-      draftRoleSlug === null ? undefined : null,
-    );
+    await submit({
+      provider: id,
+      model: model.id,
+      ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+    });
   };
 
   const triggerHandoff = (targetHarnessId: string): void => {
@@ -309,8 +324,7 @@ export function HarnessSelect({
     mode: "current" | "draft" | "handoff",
     labelOverride?: string,
   ) => {
-    const isCurrent =
-      mode === "current" || (mode === "draft" && entry.id === currentId && draftRoleSlug === null);
+    const isCurrent = mode === "current" || (mode === "draft" && entry.id === currentId);
     const rowDisabled =
       locked ||
       busy ||
@@ -478,7 +492,8 @@ export function HarnessSelect({
     const isCurrent = role.slug === draftRoleSlug;
     const harness = harnessName(role.harnessId) ?? role.harnessId;
     const harnessGroup = state.harnesses.find((group) => group.id === role.harnessId);
-    const ready = harnessGroup !== undefined && harnessGroup.models.length > 0;
+    const defaultReady = harnessGroup !== undefined && harnessGroup.models.length > 0;
+    const ready = defaultReady || state.current !== null;
     return (
       <div key={`role:${role.slug}`} className={css.row}>
         <button
@@ -488,9 +503,13 @@ export function HarnessSelect({
           data-current={isCurrent ? "" : undefined}
           disabled={locked || busy || (!ready && !isCurrent)}
           title={
-            ready
-              ? t("roles.title", { name: role.name, harness })
-              : t("roles.harnessUnavailable", { harness })
+            isCurrent
+              ? t("roles.clearTitle", { name: role.name })
+              : defaultReady
+                ? t("roles.title", { name: role.name, harness })
+                : ready
+                  ? t("roles.title", { name: role.name, harness: currentName ?? harness })
+                  : t("roles.harnessUnavailable", { harness })
           }
           onClick={() => {
             void chooseRole(role);
@@ -601,6 +620,17 @@ export function HarnessSelect({
                   }
                 />
                 <span className={css.roleTriggerName}>{shownRole.name}</span>
+                {currentId !== undefined && (
+                  <span className={css.roleTriggerHarness} aria-hidden="true">
+                    <HarnessIcon
+                      key={currentId}
+                      id={currentId}
+                      hostId={iconHostId}
+                      deferRemote={deferRemoteIcon}
+                      size={14}
+                    />
+                  </span>
+                )}
               </>
             ) : currentId === undefined ? (
               <IconDataOutlineRegular size={16} />

@@ -24,6 +24,7 @@ import { DataDir } from "../src/store.ts";
 import { EventHub, RpcRegistry, StreamRegistry } from "../src/transport.ts";
 import { Workspaces } from "../src/workspaces.ts";
 import { FakeChHost } from "./support/ch-host.ts";
+import { nativeCodex } from "./support/native-codex.ts";
 
 const ROLE: AgentRole = {
   slug: "reviewer",
@@ -44,9 +45,9 @@ const SNAPSHOT: ThreadRoleSnapshot = {
   accentColor: ROLE.accentColor,
 };
 
-function fixture(t: TestContext) {
+function fixture(t: TestContext, options: { codex?: boolean } = {}) {
   const root = mkdtempSync(join(tmpdir(), "ch-agent-roles-"));
-  const host = new FakeChHost();
+  const host = options.codex ? nativeCodex(new FakeChHost()) : new FakeChHost();
   const roles = new Map([
     [ROLE.slug, ROLE],
     ["legacy", { ...ROLE, slug: "legacy", model: "native", thinkingOptionId: "old-high" }],
@@ -249,6 +250,156 @@ it("sets, keeps, and clears a draft Role through selectModel, and rejects unknow
     args: { cwd: f.root, roleSlug: "Not A Slug" },
   });
   assert.equal(invalid.ok ? undefined : invalid.error.code, "session/role-invalid");
+});
+
+it("keeps a draft Role across an Agent switch and resets the new Agent's model state", async (t) => {
+  const f = fixture(t, { codex: true });
+  const { sessionId } = await f.call<{ sessionId: string }>("session/create", {
+    cwd: f.root,
+    roleSlug: ROLE.slug,
+  });
+  const preferencePatchesBefore = f.host.requests.filter(
+    ({ method }) => method === HARNESS_PREFERENCES_PATCH_METHOD,
+  ).length;
+
+  await f.call("session/selectModel", {
+    sessionId,
+    provider: "codex",
+    model: "gpt-5.4",
+  });
+  const draft = await f.projections(sessionId);
+  assert.equal(draft.draftRoleSlug, ROLE.slug);
+  assert.deepEqual((draft.modelSelection as { next: unknown }).next, {
+    provider: "codex",
+    model: "gpt-5.4",
+  });
+  assert.deepEqual(draft.permissions, { currentValue: ":danger-full-access" });
+  assert.equal(
+    f.host.requests.filter(({ method }) => method === HARNESS_PREFERENCES_PATCH_METHOD).length,
+    preferencePatchesBefore,
+    "a Role-bound Agent selection must not overwrite per-Harness defaults",
+  );
+
+  await f.call("session/prompt", {
+    sessionId,
+    requestId: "send-codex",
+    content: [{ type: "text", text: "review in codex" }],
+    mode: "queue",
+  });
+  const start = f.host.requests.find(({ method }) => method === "thread/start");
+  assert.ok(start);
+  assert.equal(start.params.roleSlug, ROLE.slug);
+  assert.deepEqual(start.params.model, { id: "gpt-5.4" });
+  assert.equal(start.params.permissions, ":danger-full-access");
+  assert.equal(Object.hasOwn(start.params, "thinkingOptionId"), false);
+  assert.equal(Object.hasOwn(start.params, "config"), false);
+});
+
+it("clears stale thinkingCleared across an Agent switch and only sets it for an explicit thinking clear", async (t) => {
+  const f = fixture(t, { codex: true });
+
+  // Explicitly clearing thinking on the Role's Harness marks the draft.
+  const cleared = await f.call<{ sessionId: string }>("session/create", {
+    cwd: f.root,
+    roleSlug: ROLE.slug,
+  });
+  await f.call("session/selectModel", {
+    sessionId: cleared.sessionId,
+    provider: "fake",
+    model: "native",
+    reasoningEffort: "",
+  });
+  // Switching Agents without another explicit clear must drop that stale flag.
+  await f.call("session/selectModel", {
+    sessionId: cleared.sessionId,
+    provider: "codex",
+    model: "gpt-5.4",
+  });
+  await f.call("session/prompt", {
+    sessionId: cleared.sessionId,
+    requestId: "send-cleared-thinking",
+    content: [{ type: "text", text: "review in codex" }],
+    mode: "queue",
+  });
+  const clearedStart = f.host.requests.find(
+    ({ method, params }) => method === "thread/start" && params.roleSlug === ROLE.slug,
+  );
+  assert.ok(clearedStart);
+  assert.equal(Object.hasOwn(clearedStart.params, "thinkingOptionId"), false);
+
+  // Omitting thinking after a cross-Agent switch is not an explicit clear, even
+  // when the previous Agent had a reasoning effort.
+  const switched = await f.call<{ sessionId: string }>("session/create", {
+    cwd: f.root,
+    roleSlug: ROLE.slug,
+  });
+  await f.call("session/selectModel", {
+    sessionId: switched.sessionId,
+    provider: "codex",
+    model: "gpt-5.4",
+    reasoningEffort: "high",
+  });
+  await f.call("session/selectModel", {
+    sessionId: switched.sessionId,
+    provider: "fake",
+    model: "native",
+  });
+  const switchedDraft = await f.projections(switched.sessionId);
+  assert.equal(switchedDraft.draftRoleSlug, ROLE.slug);
+  assert.deepEqual((switchedDraft.modelSelection as { next: unknown }).next, {
+    provider: "fake",
+    model: "native",
+  });
+  await f.call("session/prompt", {
+    sessionId: switched.sessionId,
+    requestId: "send-switched-thinking",
+    content: [{ type: "text", text: "review in fake" }],
+    mode: "queue",
+  });
+  const switchedStart = f.host.requests
+    .filter(({ method, params }) => method === "thread/start" && params.roleSlug === ROLE.slug)
+    .at(-1);
+  assert.ok(switchedStart);
+  assert.equal(Object.hasOwn(switchedStart.params, "thinkingOptionId"), false);
+});
+
+it("clears a Role explicitly after switching Agents without changing the selected Agent", async (t) => {
+  const f = fixture(t, { codex: true });
+  const { sessionId } = await f.call<{ sessionId: string }>("session/create", {
+    cwd: f.root,
+    roleSlug: ROLE.slug,
+  });
+  await f.call("session/selectModel", {
+    sessionId,
+    provider: "codex",
+    model: "gpt-5.4",
+    reasoningEffort: "high",
+  });
+  await f.call("session/selectModel", {
+    sessionId,
+    provider: "codex",
+    model: "gpt-5.4",
+    reasoningEffort: "high",
+    roleSlug: null,
+  });
+  const draft = await f.projections(sessionId);
+  assert.equal(draft.draftRoleSlug, null);
+  assert.deepEqual((draft.modelSelection as { next: unknown }).next, {
+    provider: "codex",
+    model: "gpt-5.4",
+    reasoningEffort: "high",
+  });
+  await f.call("session/prompt", {
+    sessionId,
+    requestId: "send-plain-codex",
+    content: [{ type: "text", text: "review without a role" }],
+    mode: "queue",
+  });
+  const start = f.host.requests.find(({ method }) => method === "thread/start");
+  assert.ok(start);
+  assert.equal(Object.hasOwn(start.params, "roleSlug"), false);
+  assert.deepEqual(start.params.model, { id: "gpt-5.4" });
+  assert.deepEqual(start.params.config, { model_reasoning_effort: "high" });
 });
 
 it("keeps /permission updates on Role drafts isolated from global Harness defaults", async (t) => {

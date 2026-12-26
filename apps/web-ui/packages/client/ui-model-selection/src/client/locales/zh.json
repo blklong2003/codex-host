@@ -44,6 +44,7 @@
   "option.loadError": "目录加载失败：{message}",
   "provider.account": "DeepSeek 账号",
   "roles.aria": "选择角色或 Harness，当前角色 {name}（{harness}）",
+  "roles.clearTitle": "点击取消角色 {name}",
   "roles.harnessSection": "Harness",
   "roles.harnessUnavailable": "{harness} 当前不可用",
   "roles.section": "角色",

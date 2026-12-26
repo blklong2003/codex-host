@@ -211,8 +211,7 @@ export class ModelDirectory {
         if (
           superseded !== undefined &&
           next.roleSlug === undefined &&
-          superseded.roleSlug !== undefined &&
-          superseded.selection.provider === next.selection.provider
+          superseded.roleSlug !== undefined
         ) {
           next.roleSlug = superseded.roleSlug;
         }
