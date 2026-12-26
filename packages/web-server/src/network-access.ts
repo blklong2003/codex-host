@@ -1,6 +1,7 @@
 /** Tracks active remote access routes and probes current listener network access URLs. */
 import type { IncomingMessage } from "node:http";
 import type { WebNetworkAccessUrl, WebTailscaleState } from "@codexhost/shared-contracts";
+import { CODEXHOST_FORK_FEATURES } from "@codexhost/shared-contracts/fork-features";
 import {
   ActiveAccessRoutes,
   classifyRemoteAccessRoute,
@@ -10,6 +11,12 @@ import { networkAccessUrls } from "./network-urls.ts";
 import type { RemoteRelay } from "./remote-relay/state.ts";
 import type { RequestTrust } from "./request-trust.ts";
 import { tailscaleStatus } from "./tailscale-serve.ts";
+
+export function visibleLocalUrls(urls: readonly WebNetworkAccessUrl[]): WebNetworkAccessUrl[] {
+  return CODEXHOST_FORK_FEATURES.lanRemoteAccess
+    ? [...urls]
+    : urls.filter(({ kind }) => kind === "tailscale");
+}
 
 export interface NetworkAccessMonitorOptions {
   trust: RequestTrust;
@@ -38,7 +45,7 @@ export function createNetworkAccessMonitor(options: NetworkAccessMonitorOptions)
   };
 
   const directUrls = (host = options.host()) =>
-    networkAccessUrls(host, options.port(), undefined, trust.tailscaleAddresses);
+    visibleLocalUrls(networkAccessUrls(host, options.port(), undefined, trust.tailscaleAddresses));
 
   const readSnapshot = async (probeOptions?: { forceRefresh?: boolean }) => {
     const port = options.port();
@@ -54,10 +61,14 @@ export function createNetworkAccessMonitor(options: NetworkAccessMonitorOptions)
         url: tailscale.url,
       });
     }
-    if (relay.isOfficialV2DirectoryAllowed()) {
+    if (CODEXHOST_FORK_FEATURES.officialRelay && relay.isOfficialV2DirectoryAllowed()) {
       void relay.refreshV2Nodes(probeOptions?.forceRefresh === true);
     }
-    if (relay.access.enabled && relay.access.kind === "self-hosted") {
+    if (
+      CODEXHOST_FORK_FEATURES.selfHostedRelay &&
+      relay.access.enabled &&
+      relay.access.kind === "self-hosted"
+    ) {
       await Promise.race([
         relay.ensureLatestRelayV2Version(),
         new Promise<void>((resolve) => setTimeout(resolve, 1_500).unref()),
@@ -70,7 +81,10 @@ export function createNetworkAccessMonitor(options: NetworkAccessMonitorOptions)
         relay: relay.access,
         networkUrls: [
           ...publicUrls,
-          ...(relay.state.status === "connected"
+          ...(relay.state.status === "connected" &&
+          (relay.access.kind === "self-hosted"
+            ? CODEXHOST_FORK_FEATURES.selfHostedRelay
+            : CODEXHOST_FORK_FEATURES.officialRelay)
             ? [{ kind: "relay" as const, url: relay.state.url }]
             : []),
           ...serve,
@@ -78,12 +92,7 @@ export function createNetworkAccessMonitor(options: NetworkAccessMonitorOptions)
         ],
         ...(background
           ? {
-              directCandidates: networkAccessUrls(
-                "0.0.0.0",
-                port,
-                undefined,
-                trust.tailscaleAddresses,
-              ),
+              directCandidates: directUrls("0.0.0.0"),
             }
           : {}),
       },

@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { chmod, copyFile, lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { CODEXHOST_FORK_FEATURES } from "@codexhost/shared-contracts/fork-features";
 
 import {
   downloadArtifact,
@@ -298,7 +299,9 @@ export function createBackgroundUpdateManager(
   const platform = dependencies.platform ?? process.platform;
   const randomId = dependencies.randomId ?? randomUUID;
   const download = dependencies.download ?? downloadArtifact;
-  const reportDownload = dependencies.reportDownload ?? reportReleaseDownload;
+  const reportDownload =
+    dependencies.reportDownload ??
+    (CODEXHOST_FORK_FEATURES.productTelemetry ? reportReleaseDownload : async () => false);
   const spawnUpdater = dependencies.spawnUpdater ?? defaultSpawnUpdater;
   const prefetchNpm: NonNullable<BackgroundUpdateManagerDependencies["prefetchNpm"]> =
     dependencies.prefetchNpm ??

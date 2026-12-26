@@ -830,6 +830,8 @@ export interface AppServerHostOptions {
   updateCoordinator?: HostUpdateCoordinator;
   releaseAnnouncement?: HostReleaseAnnouncement;
   productTelemetry?: HostProductTelemetry;
+  /** False in personal builds where official Star/community prompts are disabled. */
+  officialCommunityEnabled?: boolean;
   runtimeMaintenance?: RuntimeMaintenance;
   /** Present only on the local Host started by the Launcher. */
   consoleOpener?: HostConsoleOpener;
@@ -2488,6 +2490,7 @@ export class AppServerHost {
       waitForPlugins: () => this.#waitForPlugins(),
       diagnose: (error) => this.#diagnose(error),
       environment: this.#options.environment ?? process.env,
+      officialCommunityEnabled: this.#options.officialCommunityEnabled !== false,
       preferences: this.#preferences,
       inspectCodexModels: async () => {
         const { inspection } = await this.#inspectOfficialDelegationTarget({ harnessId: "codex" });
@@ -5663,7 +5666,11 @@ export class AppServerHost {
 
   #recordStarCompletedTurn(): void {
     const environment = this.#options.environment ?? process.env;
-    if (environment.CODEXHOST_REMOTE_SSH_MANAGED === "1") return;
+    if (
+      environment.CODEXHOST_REMOTE_SSH_MANAGED === "1" ||
+      this.#options.officialCommunityEnabled === false
+    )
+      return;
     const dataDir = this.hostExtensions?.dataDir ?? codexhostDataDirectory(environment);
     void githubStarPrompt.recordCompletedTurn(dataDir).catch(() => undefined);
   }

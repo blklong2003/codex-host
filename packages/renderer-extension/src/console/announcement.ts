@@ -1,3 +1,4 @@
+import { CODEXHOST_FORK_FEATURES } from "@codexhost/shared-contracts/fork-features";
 import { consoleAnnouncementSchema } from "@codexhost/shared-contracts";
 
 import { createRendererSettingsIcon } from "../settings/icons.js";
@@ -7,6 +8,7 @@ import { h } from "./dom.js";
 
 /** Fetch once on page load; failures stay invisible and never trigger retries. */
 export async function mountConsoleAnnouncement(container: HTMLElement): Promise<void> {
+  if (!CODEXHOST_FORK_FEATURES.officialCommunityAndSponsor) return;
   const payload = await consoleGet<unknown>("/api/announcement", AbortSignal.timeout(8_000)).catch(
     () => null,
   );

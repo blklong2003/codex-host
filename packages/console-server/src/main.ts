@@ -1,6 +1,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readRuntimeMetadata } from "@codexhost/update-manager";
+import { CODEXHOST_FORK_FEATURES } from "@codexhost/shared-contracts/fork-features";
 
 import { createConsoleHarnesses, harnessPluginRoots } from "./harnesses.js";
 import { createConsoleHostClient } from "./host-client.js";
@@ -36,6 +37,7 @@ async function serve(): Promise<void> {
   };
   const updates = createConsoleUpdates({
     onHandedOff: () => setTimeout(exit, HANDOFF_EXIT_DELAY_MS),
+    productUpdates: CODEXHOST_FORK_FEATURES.productUpdates,
   });
   const pluginRoots = harnessPluginRoots(appDirectory, installation.distribution === null);
   state.running = await startConsoleServer({
@@ -50,6 +52,9 @@ async function serve(): Promise<void> {
     }),
     pageScript: await loadConsoleBundle(appDirectory),
     harnesses: createConsoleHarnesses(pluginRoots, process.env, pluginRoots.slice(0, 1)),
+    ...(CODEXHOST_FORK_FEATURES.officialCommunityAndSponsor
+      ? {}
+      : { announcement: async () => null }),
     idleTimeoutMs: IDLE_TIMEOUT_MS,
     onExit: exit,
   });

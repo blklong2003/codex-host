@@ -130,6 +130,7 @@ export class PeerHostManager {
   private readonly relayPoll: NonNullable<PeerHostManagerOptions["relayPoll"]>;
   private readonly onPeerRealtime: PeerHostManagerOptions["onPeerRealtime"];
   private readonly latestRelease: PeerLatestReleaseCache | undefined;
+  private readonly relayV2Enabled: boolean;
   private readonly localVersion: string | undefined;
   private readonly upgrades: PeerUpgradeCoordinator;
   private readonly nameSync = new PeerNameSyncTracker();
@@ -169,6 +170,7 @@ export class PeerHostManager {
     });
     this.onPeerRealtime = options.onPeerRealtime;
     this.latestRelease = options.latestRelease;
+    this.relayV2Enabled = options.relayV2Enabled !== false;
     this.localVersion = options.localVersion;
     this.fetchRelayV2NodesOverride = options.fetchRelayV2Nodes;
     this.upgrades = new PeerUpgradeCoordinator({
@@ -314,6 +316,7 @@ export class PeerHostManager {
       readonly trustDomain?: "official" | "self-hosted" | undefined;
     },
   ): Promise<readonly string[]> {
+    if (!this.relayV2Enabled) return [];
     const now = Date.now();
     if (!this.relayV2NodesCache.hasSuccess || now - this.relayV2NodesCache.fetchedAt > 60_000) {
       const fetcher = this.fetchRelayV2NodesOverride ?? fetchRelayV2NodesResult;
@@ -336,12 +339,13 @@ export class PeerHostManager {
   }
 
   private createRelayV2Tunnel(record: PeerRecord): PeerRelayV2Tunnel {
-    if (!record.relayV2) {
+    if (!this.relayV2Enabled)
+      throw new RpcError("remote/relay-disabled", "Relay transport is disabled in this build");
+    if (!record.relayV2)
       throw new RpcError(
         "remote/invalid-config",
         "Relay v2 peer is missing Relay v2 configuration",
       );
-    }
     const isOfficialPeer = this.isOfficialRelayV2Peer(record.relayV2);
     const createdTunnel = new PeerRelayV2Tunnel({
       relayUrl: record.relayV2.relayUrl,

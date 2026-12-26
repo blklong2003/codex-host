@@ -108,7 +108,8 @@ import {
 } from "./peer-terminals-http.ts";
 import { RemotePeerTerminals } from "./remote-peer-terminals.ts";
 import { WebProductTelemetry } from "./web-telemetry.ts";
-import { createNetworkAccessMonitor } from "./network-access.ts";
+import { createNetworkAccessMonitor, visibleLocalUrls } from "./network-access.ts";
+import { CODEXHOST_FORK_FEATURES } from "@codexhost/shared-contracts/fork-features";
 import { RemoteRelay } from "./remote-relay/state.ts";
 import { registerRelayPairRpc, registerRelayRpc } from "./remote-relay/rpc.ts";
 import {
@@ -532,6 +533,7 @@ const notifications = createWebNotificationStack({
   localCredential: LOCAL_CREDENTIAL,
   hostId: () => (cachedRelayHostId ??= relayIdentity(data).id),
   hostName: () => localComputerNameStore.get().localHostname,
+  apnsEnabled: CODEXHOST_FORK_FEATURES.mobileApnsPush,
 });
 const downloadTickets = new WorkspaceDownloadTickets();
 if (accessTokens !== undefined) {
@@ -746,18 +748,20 @@ const peerUpdateController = createPeerUpdateController({
   chHost,
   currentVersion: SERVER_VERSION,
 });
-const peerLatestRelease = new PeerLatestReleaseCache({
-  checkLocalUpdate: async () => {
-    const realtime = chHost.realtime;
-    if (!realtime) return null;
-    const raw = await realtime.request("codexhost/update/check", {}, 10_000);
-    if (raw === null || raw === undefined) return null;
-    return updateCheckResultSchema.parse(raw);
-  },
-  onUpdated: () => {
-    events.emit(REMOTE_PEERS_CHANGED_EVENT);
-  },
-});
+const peerLatestRelease = CODEXHOST_FORK_FEATURES.productUpdates
+  ? new PeerLatestReleaseCache({
+      checkLocalUpdate: async () => {
+        const realtime = chHost.realtime;
+        if (!realtime) return null;
+        const raw = await realtime.request("codexhost/update/check", {}, 10_000);
+        if (raw === null || raw === undefined) return null;
+        return updateCheckResultSchema.parse(raw);
+      },
+      onUpdated: () => {
+        events.emit(REMOTE_PEERS_CHANGED_EVENT);
+      },
+    })
+  : undefined;
 const defaultLocalComputerName = resolveDefaultLocalComputerName();
 const relayRef: { current?: RemoteRelay } = {};
 const localComputerNameStore: LocalComputerNameStore = {
@@ -802,7 +806,9 @@ const peerManager: PeerHostManager = new PeerHostManager(
     allowLoopback: allowLoopbackPeers,
     localNodeId: localPeerNodeId,
     localVersion: SERVER_VERSION,
-    latestRelease: peerLatestRelease,
+    relayV2Enabled:
+      CODEXHOST_FORK_FEATURES.officialRelay || CODEXHOST_FORK_FEATURES.selfHostedRelay,
+    ...(peerLatestRelease ? { latestRelease: peerLatestRelease } : {}),
     launcherPath: launcher,
     projector: (threadId) => peerAttachments.projector(threadId),
     onPeerRealtime: (hostId, realtime) => {
@@ -931,7 +937,10 @@ const roles = new WebRoles(
     peer: (hostId) => peerManager.groupPeer(hostId),
     subscribe: (listener) => peerManager.onRolesChange(listener),
   },
-  () => accountServices.syncEngine.scheduleAutoSync(),
+  () => {
+    if (CODEXHOST_FORK_FEATURES.officialAccountAndSync)
+      accountServices.syncEngine.scheduleAutoSync();
+  },
 );
 roles.register(rpc);
 const webGit = new WebGit(
@@ -993,10 +1002,15 @@ uiCards.register(rpc);
 displaySettings.register(rpc);
 settings.register(rpc);
 notifications.register(rpc);
-const webTelemetry = new WebProductTelemetry({
-  send: (signal) =>
-    chHost.realtime?.request(PRODUCT_TELEMETRY_SIGNAL_METHOD, signal as Record<string, unknown>),
-});
+const webTelemetry = CODEXHOST_FORK_FEATURES.productTelemetry
+  ? new WebProductTelemetry({
+      send: (signal) =>
+        chHost.realtime?.request(
+          PRODUCT_TELEMETRY_SIGNAL_METHOD,
+          signal as Record<string, unknown>,
+        ),
+    })
+  : undefined;
 const networkAccess = createNetworkAccessMonitor({
   trust,
   relay: () => relay,
@@ -1132,7 +1146,7 @@ const server = createWebServer((request, response) => {
       requestAuth = admission.auth;
     }
     if (requestAuth !== undefined || auth === undefined) {
-      webTelemetry.observeAuthenticatedHttp(request, pathname, trust, relay.access.kind);
+      webTelemetry?.observeAuthenticatedHttp(request, pathname, trust, relay.access.kind);
     }
     if (pathname === SHELL_NOTIFICATION_STREAM_PATH) {
       notifications.shellStream.serve(request, response, trust, auth !== undefined, requestAuth);
@@ -1233,6 +1247,7 @@ const server = createWebServer((request, response) => {
         localHostname: () => localComputerNameStore.get().localHostname,
         peerManager,
         peerUpdateController,
+        productUpdatesEnabled: CODEXHOST_FORK_FEATURES.productUpdates,
         peerPairingEnabled: peerPairingEnabled(),
         peerDelegationSupported: chHost.realtime?.peerDelegationSupported?.() === true,
         chHost,
@@ -1289,7 +1304,7 @@ const server = createWebServer((request, response) => {
       }
       if (pathname === "/api/codexhost/roles/avatar") {
         await serveRoleAvatarUpload(request, response, displayDirectory);
-        if (response.statusCode === 200) {
+        if (response.statusCode === 200 && CODEXHOST_FORK_FEATURES.officialAccountAndSync) {
           accountServices.syncEngine.scheduleAutoSync();
         }
         return;
@@ -1582,7 +1597,7 @@ const accountServices = createWebAccountServices({
     ...createPeerPairingBridgeOptions(peerManager, events, REMOTE_PEERS_CHANGED_EVENT),
   },
 });
-registerAccountAndSyncRpc(rpc, accountServices);
+if (CODEXHOST_FORK_FEATURES.officialAccountAndSync) registerAccountAndSyncRpc(rpc, accountServices);
 const relay = new RemoteRelay(data, accessTokens !== undefined, server, trust, undefined, {
   localPort: () => listeningPort,
   appVersion: SERVER_VERSION,
@@ -1591,11 +1606,17 @@ const relay = new RemoteRelay(data, accessTokens !== undefined, server, trust, u
   ...createRelayAccountOptions(accountServices, () => events.emit(WEB_RELAY_STATE_CHANGED_EVENT)),
 });
 relayRef.current = relay;
-accountServices.accountClient.onRelayTokenChange((token) => relay.refreshRelayAuth(token));
-accountServices.accountClient.start();
-registerRelayRpc(rpc, accessTokens, relay);
-if (background) registerRelayPairRpc(rpc, accessTokens, relay);
-if (serviceOptions.relayEnabled) relay.start();
+const relayServiceEnabled =
+  CODEXHOST_FORK_FEATURES.officialRelay || CODEXHOST_FORK_FEATURES.selfHostedRelay;
+if (relayServiceEnabled)
+  accountServices.accountClient.onRelayTokenChange((token) => relay.refreshRelayAuth(token));
+if (CODEXHOST_FORK_FEATURES.officialAccountAndSync) accountServices.accountClient.start();
+if (relayServiceEnabled) {
+  registerRelayRpc(rpc, accessTokens, relay);
+  if (background && CODEXHOST_FORK_FEATURES.officialRelay)
+    registerRelayPairRpc(rpc, accessTokens, relay);
+  if (serviceOptions.relayEnabled) relay.start();
+}
 
 const wss = createBrowserWebSocketServer();
 const sidebarBrowserStack = await createSidebarBrowserMainStack(
@@ -1634,7 +1655,7 @@ server.on("upgrade", (request, socket, head) => {
     if (upgradeCredential !== undefined && !upgradeLocal) networkAccess.trackUpgrade(request, ws);
   };
   if (path === "/api/remote.mux") {
-    webTelemetry.observeAuthenticatedUpgrade(request, trust, relay.access.kind);
+    webTelemetry?.observeAuthenticatedUpgrade(request, trust, relay.access.kind);
     wss.handleUpgrade(request, socket, head, (ws) => {
       trackUpgrade(ws);
       streams.attach(ws, trust.isRelay(request), upgradeLocal);
@@ -1737,7 +1758,7 @@ function shutdown(exitCode = 0): Promise<void> {
       stopComposerSuggestions?.();
       stopStateVectorRealtime?.();
       streams.close();
-      webTelemetry.close();
+      webTelemetry?.close();
       await peerDelegationBridge?.close();
       peerPortForwardClient.close();
       peerBrowser.close();
@@ -1821,7 +1842,7 @@ sidebarBridge.port = await sidebarBrowserStack.startBridge();
 browserLinks.start(sidebarBrowserStack);
 listenHost = host;
 values.host = host;
-accountServices.devicePairing?.start();
+if (CODEXHOST_FORK_FEATURES.officialAccountAndSync) accountServices.devicePairing?.start();
 const wildcard = isWildcardHost(host);
 // The local token works only on a local address, so a specific interface's link carries none.
 const local = wildcard || isLoopbackHost(host);
@@ -1849,7 +1870,9 @@ const urls = reachableNetworkUrls(
     ? initialAccess.networkUrls
     : [
         ...publicUrls,
-        ...networkAccessUrls(host, port, undefined, new Set(await tailscaleAddresses())),
+        ...visibleLocalUrls(
+          networkAccessUrls(host, port, undefined, new Set(await tailscaleAddresses())),
+        ),
       ],
 );
 if (accessTokens !== undefined && local) {

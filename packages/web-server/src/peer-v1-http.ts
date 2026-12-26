@@ -34,6 +34,8 @@ export interface PeerV1HandlerDeps {
   readonly localHostname?: (() => string) | undefined;
   readonly peerManager: PeerHostManager;
   readonly peerUpdateController: ReturnType<typeof createPeerUpdateController>;
+  /** Whether this peer exposes product update checks and self-update capability. */
+  readonly productUpdatesEnabled?: boolean;
   readonly peerPairingEnabled: boolean;
   readonly peerDelegationSupported: boolean;
   readonly chHost: NonNullable<PeerDelegationHttpDeps["chHost"]>;
@@ -75,7 +77,8 @@ export async function servePeerV1Request(deps: PeerV1HandlerDeps): Promise<void>
     return;
   }
   if (peerRoute === "update") {
-    await deps.peerUpdateController.serve(request, response);
+    if (deps.productUpdatesEnabled === false) response.writeHead(404).end();
+    else await deps.peerUpdateController.serve(request, response);
     return;
   }
   const sendPeerJson = async (status: number, value: unknown): Promise<void> => {
@@ -191,7 +194,7 @@ export async function servePeerV1Request(deps: PeerV1HandlerDeps): Promise<void>
         delegation: peerDelegationAvailable,
         peerPairing: deps.peerPairingEnabled,
         ...DEFAULT_PEER_CAPABILITIES,
-        selfUpdate: Boolean(deps.chHost.realtime),
+        selfUpdate: deps.productUpdatesEnabled !== false && Boolean(deps.chHost.realtime),
         portForward: deps.hasAuth,
         hostname: deps.localHostname?.(),
         nodeId: peerManager.selfNodeId(),

@@ -1,3 +1,4 @@
+import { CODEXHOST_FORK_FEATURES } from "@codexhost/shared-contracts/fork-features";
 import { consoleGet, consolePost } from "./api.js";
 
 export interface StartupStage {
@@ -132,6 +133,10 @@ export class ConsoleState {
   }
 
   async checkUpdate(): Promise<void> {
+    if (!CODEXHOST_FORK_FEATURES.productUpdates) {
+      this.update = null;
+      return;
+    }
     const generation = this.#generation;
     try {
       const update = await consolePost<UpdateSummary | null>("/api/update/check");

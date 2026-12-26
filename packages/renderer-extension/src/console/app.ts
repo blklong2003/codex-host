@@ -1,3 +1,4 @@
+import { CODEXHOST_FORK_FEATURES } from "@codexhost/shared-contracts/fork-features";
 import {
   hostRequestManager,
   consoleUpdateClient,
@@ -196,7 +197,7 @@ export function startConsoleApp(document: Document): void {
         createConnectDevicesPage(locale),
         createExtensionsPage(locale),
         hostPage(required(settingsPages, "usage-statistics"), messages, state),
-        required(settingsPages, "updates"),
+        ...(CODEXHOST_FORK_FEATURES.productUpdates ? [required(settingsPages, "updates")] : []),
       ],
     },
     { label: messages.otherSection, pages: [required(settingsPages, "about")] },

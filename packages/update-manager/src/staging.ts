@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { CODEXHOST_FORK_FEATURES } from "@codexhost/shared-contracts/fork-features";
 import {
   link,
   lstat,
@@ -590,7 +591,9 @@ export async function stageArtifact(options: StageArtifactOptions): Promise<Stag
     options.download ??
     ((artifactSource, destination, onProgress) =>
       downloadArtifact(artifactSource, destination, onProgress, { version }));
-  const reportDownload = options.reportDownload ?? reportReleaseDownload;
+  const reportDownload =
+    options.reportDownload ??
+    (CODEXHOST_FORK_FEATURES.productTelemetry ? reportReleaseDownload : async () => false);
 
   const lock = await acquireStagingLock(root, now);
   if (!lock) {

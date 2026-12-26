@@ -311,6 +311,7 @@ export function createFixture(
     modelPrices?: AppServerHostOptions["modelPrices"];
     usageStatistics?: AppServerHostOptions["usageStatistics"];
     codexResetCreditsFetch?: AppServerHostOptions["codexResetCreditsFetch"];
+    officialCommunityEnabled?: AppServerHostOptions["officialCommunityEnabled"];
   } = {},
 ) {
   const adapter =
@@ -362,6 +363,9 @@ export function createFixture(
     stockCodexPath: "/synthetic/codex",
     arguments: ["app-server"],
     ...(options.externalOnly !== undefined ? { externalOnly: options.externalOnly } : {}),
+    ...(options.officialCommunityEnabled !== undefined
+      ? { officialCommunityEnabled: options.officialCommunityEnabled }
+      : {}),
     ...(options.sharedHarnessEnablement
       ? { sharedHarnessEnablement: options.sharedHarnessEnablement }
       : {}),

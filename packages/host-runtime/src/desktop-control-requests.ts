@@ -232,6 +232,8 @@ export interface DesktopControlRequestHost {
   recycleSessions(params: SessionsRecycleParams): Promise<SessionsRecycleResult>;
   readonly releaseAnnouncement: HostReleaseAnnouncement | undefined;
   readonly productTelemetry: HostProductTelemetry | undefined;
+  /** False in personal builds where official Star/community prompts are disabled. */
+  readonly officialCommunityEnabled?: boolean;
   roles: RoleStore;
   roleCatalog?: RoleCatalogService;
   notifyRolesChanged?: () => void;
@@ -404,10 +406,11 @@ export class DesktopControlRequests {
           return;
         }
         const remoteManaged = this.#host.environment.CODEXHOST_REMOTE_SSH_MANAGED === "1";
-        const result = remoteManaged
-          ? { ghAvailable: false, starred: false }
-          : await (method === GITHUB_STAR_ADD_METHOD ? githubStar.star() : githubStar.status());
-        if (!remoteManaged && result.starred) {
+        const starEnabled = !remoteManaged && this.#host.officialCommunityEnabled !== false;
+        const result = starEnabled
+          ? await (method === GITHUB_STAR_ADD_METHOD ? githubStar.star() : githubStar.status())
+          : { ghAvailable: false, starred: false };
+        if (starEnabled && result.starred) {
           const dataDir =
             this.#host.hostExtensions?.dataDir ?? codexhostDataDirectory(this.#host.environment);
           await githubStarPrompt.markStarred(dataDir).catch(() => undefined);
@@ -430,14 +433,15 @@ export class DesktopControlRequests {
           return;
         }
         const remoteManaged = this.#host.environment.CODEXHOST_REMOTE_SSH_MANAGED === "1";
+        const promptEnabled = !remoteManaged && this.#host.officialCommunityEnabled !== false;
         const dataDir =
           this.#host.hostExtensions?.dataDir ?? codexhostDataDirectory(this.#host.environment);
-        const result = remoteManaged
-          ? { ghAvailable: false, starred: false, showCard: false }
-          : "action" in parsed.data
+        const result = promptEnabled
+          ? "action" in parsed.data
             ? await githubStarPrompt.applyAction(dataDir, parsed.data.action)
-            : await githubStarPrompt.state(dataDir);
-        if (!remoteManaged && "action" in parsed.data) {
+            : await githubStarPrompt.state(dataDir)
+          : { ghAvailable: false, starred: false, showCard: false };
+        if (promptEnabled && "action" in parsed.data) {
           const telemetry = this.#host.productTelemetry;
           if (parsed.data.action === "shown") {
             telemetry?.recordStarPromptEvent("shown");
@@ -467,7 +471,9 @@ export class DesktopControlRequests {
           return;
         }
         const manager = this.#host.hostExtensions;
-        const allowGitHubStar = this.#host.environment.CODEXHOST_REMOTE_SSH_MANAGED !== "1";
+        const allowGitHubStar =
+          this.#host.environment.CODEXHOST_REMOTE_SSH_MANAGED !== "1" &&
+          this.#host.officialCommunityEnabled !== false;
         const result =
           !manager || !allowGitHubStar
             ? { ghAvailable: false, enabled: null }
@@ -493,7 +499,9 @@ export class DesktopControlRequests {
           return;
         }
         const manager = this.#host.hostExtensions;
-        const allowGitHubStar = this.#host.environment.CODEXHOST_REMOTE_SSH_MANAGED !== "1";
+        const allowGitHubStar =
+          this.#host.environment.CODEXHOST_REMOTE_SSH_MANAGED !== "1" &&
+          this.#host.officialCommunityEnabled !== false;
         const result =
           "action" in parsed.data
             ? !manager || !allowGitHubStar
@@ -512,7 +520,11 @@ export class DesktopControlRequests {
           this.#host.hostExtensions,
           method,
           request.params,
-          { allowGitHubStar: this.#host.environment.CODEXHOST_REMOTE_SSH_MANAGED !== "1" },
+          {
+            allowGitHubStar:
+              this.#host.environment.CODEXHOST_REMOTE_SSH_MANAGED !== "1" &&
+              this.#host.officialCommunityEnabled !== false,
+          },
         );
         await this.#host.writeJson(rpcEnvelope(request, reply));
       });

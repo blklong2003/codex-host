@@ -200,21 +200,7 @@ export function createDefaultMenuActions(
       await runLauncherCommand(ctx, ["console"]);
     },
     checkForUpdates: async () => {
-      const { response } = await electron.dialog.showMessageBox({
-        type: "question",
-        title: "CodexHost",
-        message: zh
-          ? "检查并安装可用的 CodexHost 更新？"
-          : "Check for and install available CodexHost updates?",
-        buttons: zh ? ["确定", "取消"] : ["OK", "Cancel"],
-        defaultId: 0,
-        cancelId: 1,
-      });
-      if (response !== 0) return;
-      const message = await runLauncherCommand(ctx, ["update"]);
-      if (message) {
-        await electron.dialog.showMessageBox({ type: "info", title: "CodexHost", message });
-      }
+      // Official product updates are disabled in this personal fork.
     },
     quit: () => ctx.quitApp(),
     closeFocusedWindow: () => {

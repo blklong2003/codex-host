@@ -1,5 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { UpdateStatus } from "@codexhost/shared-contracts";
+import { CODEXHOST_FORK_FEATURES } from "@codexhost/shared-contracts/fork-features";
 
 import { inspectInstallation, resolveInstallation } from "./installation.js";
 import { createConsoleHostClient, createHostUpdates } from "./host-client.js";
@@ -81,6 +82,8 @@ export async function runUpdateCommand(
 
 export async function updateFromCommand(appDirectory: string, arguments_: string[]): Promise<void> {
   if (arguments_.length > 0) throw new Error("update accepts no arguments");
+  if (!CODEXHOST_FORK_FEATURES.productUpdates)
+    throw new Error("Application updates are disabled in this personal build");
   const installation = await resolveInstallation(appDirectory);
   if (!installation.distribution) throw new Error("A source checkout cannot update itself");
   if (!installation.launcherExecutable) throw new Error("The codexhost Launcher is unavailable");

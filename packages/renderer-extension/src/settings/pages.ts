@@ -1,3 +1,4 @@
+import { CODEXHOST_FORK_FEATURES } from "@codexhost/shared-contracts/fork-features";
 import {
   createUsageStatisticsPage,
   type RendererUsageStatisticsHostsProvider,
@@ -232,9 +233,13 @@ export function createDefaultRendererSettingsPages(
       const client = getUpdateClient();
       return client?.openDesktopShell?.bind(client);
     }),
-    updatesPage(messages, getUpdateClient, updateCache),
+    ...(CODEXHOST_FORK_FEATURES.productUpdates
+      ? [updatesPage(messages, getUpdateClient, updateCache)]
+      : []),
     aboutPage(messages, getUpdateClient),
-    createSponsorSettingsPage(messages, getUpdateClient),
+    ...(CODEXHOST_FORK_FEATURES.officialCommunityAndSponsor
+      ? [createSponsorSettingsPage(messages, getUpdateClient)]
+      : []),
   ]);
 }
 

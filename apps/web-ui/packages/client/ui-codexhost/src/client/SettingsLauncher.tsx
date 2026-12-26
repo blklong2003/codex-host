@@ -10,6 +10,7 @@ import {
   useAnchoredPosition,
   useDismissOnOutsidePointer,
 } from "@deepseek-ai/dsh-client-ui-primitives";
+import { CODEXHOST_FORK_FEATURES } from "@codexhost/shared-contracts/fork-features";
 import { checkHostUpdate } from "./api.ts";
 import { CLI_INSTALLATION_CACHE_TTL_MS } from "./cli-installation-cache.ts";
 import {
@@ -139,7 +140,7 @@ export function SettingsLauncher({
   useEffect(() => {
     const wasSettingsOpen = prevUpdateSettingsOpenRef.current;
     prevUpdateSettingsOpenRef.current = settingsOpen;
-    if (!connected || settingsOpen) return;
+    if (!CODEXHOST_FORK_FEATURES.productUpdates || !connected || settingsOpen) return;
     let activeController: AbortController | null = null;
     const refresh = (): void => {
       activeController?.abort();
@@ -423,13 +424,13 @@ export function SettingsLauncher({
   ) : null;
 
   const handleOpenSettings = (): void => {
-    if (updateAvailable) openSection("codexhost-updates");
+    if (CODEXHOST_FORK_FEATURES.productUpdates && updateAvailable) openSection("codexhost-updates");
     else openSettings();
   };
 
   return (
     <div className={css.row} data-wide={wide}>
-      {wide ? (
+      {wide && CODEXHOST_FORK_FEATURES.officialAccountAndSync ? (
         <SidebarAccountBar
           connected={connected}
           settingsOpen={settingsOpen}
@@ -444,25 +445,33 @@ export function SettingsLauncher({
           t={t}
         />
       ) : (
-        <Tooltip disabled={settingsOpen} label={label} shortcutKeys={settingsShortcut?.keys}>
-          <button
-            type="button"
-            className={css.trigger}
-            data-wide={wide}
-            data-update-available={updateAvailable || undefined}
-            data-update-ready={readyVersion ? "true" : undefined}
-            aria-label={label}
-            aria-keyshortcuts={settingsShortcut?.aria}
-            aria-haspopup="dialog"
-            aria-expanded={settingsOpen}
-            onClick={handleOpenSettings}
+        <>
+          <Tooltip
+            disabled={settingsOpen || wide}
+            label={label}
+            shortcutKeys={settingsShortcut?.keys}
           >
-            <span className={css.icon}>
-              <IconSettingsOutlineMedium size={18} />
-              {updateAvailable ? <span className={css.badge} aria-hidden="true" /> : null}
-            </span>
-          </button>
-        </Tooltip>
+            <button
+              type="button"
+              className={css.trigger}
+              data-wide={wide}
+              data-update-available={updateAvailable || undefined}
+              data-update-ready={readyVersion ? "true" : undefined}
+              aria-label={label}
+              aria-keyshortcuts={settingsShortcut?.aria}
+              aria-haspopup="dialog"
+              aria-expanded={settingsOpen}
+              onClick={handleOpenSettings}
+            >
+              <span className={css.icon}>
+                <IconSettingsOutlineMedium size={18} />
+                {updateAvailable ? <span className={css.badge} aria-hidden="true" /> : null}
+              </span>
+              {wide ? <span className={css.label}>{label}</span> : null}
+            </button>
+          </Tooltip>
+          {wide ? cliHintNode : null}
+        </>
       )}
 
       <CliUpdatesPopover

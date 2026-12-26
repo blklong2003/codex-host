@@ -1,3 +1,4 @@
+import { CODEXHOST_FORK_FEATURES } from "@codexhost/shared-contracts/fork-features";
 import type { RendererUsageStatisticsRequest } from "./console/pages/usage-statistics.js";
 import type { RendererUsageStatisticsHostsProvider } from "./console/usage/usage-hosts.js";
 import type { RemoteConnectionsControl } from "./remote-connections-control.js";
@@ -485,6 +486,7 @@ export function installRendererSettingsLifecycle(
     });
 
   const refreshUpdateIndicator = (): void => {
+    if (!CODEXHOST_FORK_FEATURES.productUpdates) return;
     const client = options.getUpdateClient?.() ?? null;
     if (!client || checkedUpdateClient === client) return;
     if (retryUpdateClient !== client) {
@@ -554,6 +556,7 @@ export function installRendererSettingsLifecycle(
   };
 
   const checkReleaseAnnouncement = (): void => {
+    if (!CODEXHOST_FORK_FEATURES.productUpdates) return;
     if (disposed || announcementChecked || announcementShown) return;
     const client = options.getUpdateClient?.() ?? null;
     if (!client?.getReleaseAnnouncement) return;
@@ -609,11 +612,13 @@ export function installRendererSettingsLifecycle(
     },
   });
   mount();
-  starSidebarCard = installRendererGitHubStarSidebarCard({
-    ownerWindow,
-    getClient: () => options.getUpdateClient?.() ?? null,
-    messages: rendererSettingsMessages(locale),
-  });
+  starSidebarCard = CODEXHOST_FORK_FEATURES.officialCommunityAndSponsor
+    ? installRendererGitHubStarSidebarCard({
+        ownerWindow,
+        getClient: () => options.getUpdateClient?.() ?? null,
+        messages: rendererSettingsMessages(locale),
+      })
+    : null;
   void refreshLocale();
   refreshUpdateIndicator();
   checkReleaseAnnouncement();

@@ -148,7 +148,6 @@ export function buildTrayMenuTemplate(
     },
     { type: "separator" },
     item("console", label("诊断与日志", "Diagnostics & Logs")),
-    item("update", label("检查更新", "Check for Updates")),
     item("quit", label("完全退出 CodexHost", "Quit CodexHost & Stop Services")),
   ];
 }
@@ -236,10 +235,6 @@ export function buildAppMenuTemplate(
         roleItem("minimize", "minimize", label("最小化", "Minimize")),
         roleItem("zoom-window", "zoom", label("缩放", "Zoom")),
       ],
-    },
-    {
-      label: label("帮助", "Help"),
-      submenu: [item("update", label("检查更新", "Check for Updates"))],
     },
   ];
 }

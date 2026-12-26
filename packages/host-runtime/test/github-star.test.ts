@@ -241,3 +241,21 @@ it("shows the sidebar card in 3 stages (3 turns -> 3d+10 turns -> 14d+20 turns) 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+it("disables GitHub Star RPCs and gh calls when official community features are disabled", async () => {
+  const fixture = createFixture({ externalOnly: true, officialCommunityEnabled: false });
+  try {
+    expect(await fixture.host.handleClientRequest(GITHUB_STAR_STATUS_METHOD, {})).toEqual({
+      result: unavailable,
+    });
+    expect(await fixture.host.handleClientRequest(GITHUB_STAR_ADD_METHOD, {})).toEqual({
+      result: unavailable,
+    });
+    expect(await fixture.host.handleClientRequest(GITHUB_STAR_PROMPT_GET_METHOD, {})).toEqual({
+      result: { ...unavailable, showCard: false },
+    });
+    expect(run).not.toHaveBeenCalled();
+  } finally {
+    await stopFixture(fixture);
+  }
+});

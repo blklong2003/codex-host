@@ -86,6 +86,7 @@ import { createHostWebOpener } from "./web-opener.js";
 import { createHostUpdateCoordinator } from "./update-coordinator.js";
 import { HostReleaseAnnouncement } from "./release-announcement.js";
 import { HostProductTelemetry } from "./product-telemetry.js";
+import { CODEXHOST_FORK_FEATURES } from "@codexhost/shared-contracts/fork-features";
 import { ModelPriceCatalog, defaultModelPriceDirectory } from "./model-prices.js";
 import { UsageStatistics } from "./usage-statistics.js";
 import {
@@ -409,6 +410,7 @@ export async function runFullHostRuntime(
   });
   usageStatistics.scheduleWarmup();
   const ownedUpdateCoordinator =
+    CODEXHOST_FORK_FEATURES.productUpdates &&
     !input.updateCoordinator &&
     hostRuntimePath &&
     hasLauncherManagedUpdateRuntime(input.environment, hostRuntimePath)
@@ -418,24 +420,30 @@ export async function runFullHostRuntime(
           background: { enabled: true },
         })
       : undefined;
-  const updateCoordinator = input.updateCoordinator ?? ownedUpdateCoordinator;
-  const releaseAnnouncement = maintenanceRuntimePath
-    ? new HostReleaseAnnouncement(maintenanceRuntimePath, input.environment)
+  const updateCoordinator = CODEXHOST_FORK_FEATURES.productUpdates
+    ? (input.updateCoordinator ?? ownedUpdateCoordinator)
     : undefined;
-  const productTelemetry = new HostProductTelemetry({
-    runtimePath: maintenanceRuntimePath,
-    environment: input.environment,
-  });
-  productTelemetry.recordSurface(
+  const releaseAnnouncement =
+    CODEXHOST_FORK_FEATURES.productUpdates && maintenanceRuntimePath
+      ? new HostReleaseAnnouncement(maintenanceRuntimePath, input.environment)
+      : undefined;
+  const productTelemetry = CODEXHOST_FORK_FEATURES.productTelemetry
+    ? new HostProductTelemetry({
+        runtimePath: maintenanceRuntimePath,
+        environment: input.environment,
+      })
+    : undefined;
+  productTelemetry?.recordSurface(
     isRemoteUnixListenerInvocation(input.arguments) ||
       input.environment.CODEXHOST_REMOTE_SSH_MANAGED === "1"
       ? "ssh-remote"
       : "codex-desktop",
   );
-  productTelemetry.start();
+  productTelemetry?.start();
   const announcementOptions = {
     ...(releaseAnnouncement ? { releaseAnnouncement } : {}),
-    productTelemetry,
+    ...(productTelemetry ? { productTelemetry } : {}),
+    officialCommunityEnabled: CODEXHOST_FORK_FEATURES.officialCommunityAndSponsor,
   };
   // Only a Launcher-started local Host can open the console on this machine.
   // The development entry does not pass its URL; the Launcher still exports the path.
@@ -538,7 +546,7 @@ export async function runFullHostRuntime(
               );
             } finally {
               await availabilityCache.flush();
-              productTelemetry.close();
+              productTelemetry?.close();
               await official.close();
             }
           }
@@ -617,7 +625,7 @@ export async function runFullHostRuntime(
             );
           } finally {
             await availabilityCache.flush();
-            productTelemetry.close();
+            productTelemetry?.close();
             try {
               await listener?.close();
             } finally {
@@ -803,7 +811,7 @@ export async function runFullHostRuntime(
           return 0;
         } finally {
           await availabilityCache.flush();
-          productTelemetry.close();
+          productTelemetry?.close();
           supervisor.close();
           process.removeListener("SIGINT", stop);
           process.removeListener("SIGTERM", stop);

@@ -22,6 +22,7 @@ import {
   settingsControlStyles,
 } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { PropsLocale } from "@deepseek-ai/dsh-client-ui-slots";
+import { CODEXHOST_FORK_FEATURES } from "@codexhost/shared-contracts/fork-features";
 import type {
   WebAccessRouteKind,
   WebAccessState,
@@ -119,24 +120,38 @@ export function ConnectionCard({
       (entry) => !networkUrls.some((active) => active.url === entry.url),
     ),
   ];
+  const isRelayAllowed = (kind: Kind): boolean =>
+    kind === "relay"
+      ? CODEXHOST_FORK_FEATURES.officialRelay
+      : kind === "self-hosted-relay"
+        ? CODEXHOST_FORK_FEATURES.selfHostedRelay
+        : true;
+  const isMethodAllowed = (kind: Kind): boolean => {
+    if (kind === "lan") return CODEXHOST_FORK_FEATURES.lanRemoteAccess;
+    return isRelayAllowed(kind);
+  };
   const [chosenMethod, setMethod] = useState<Kind>();
   // An enabled relay is shown while it prepares, before its address becomes usable.
   const isRelay = (kind: Kind) => kind === "relay" || kind === "self-hosted-relay";
   const relayOn =
     relay !== undefined &&
+    isRelayAllowed(relayMethod) &&
     (relay.enabled || (relay.state.status === "off" && relay.state.reason !== undefined));
   const method =
-    (chosenMethod !== undefined && isRelay(chosenMethod) && relay === undefined
+    (chosenMethod !== undefined &&
+    (!isMethodAllowed(chosenMethod) || (isRelay(chosenMethod) && relay === undefined))
       ? undefined
       : chosenMethod) ??
     PREFERENCE.find((kind) =>
-      isRelay(kind)
-        ? kind === relayMethod && relayOn
-        : networkUrls.some((entry) => entry.kind === kind),
+      !isMethodAllowed(kind)
+        ? false
+        : isRelay(kind)
+          ? kind === relayMethod && relayOn
+          : networkUrls.some((entry) => entry.kind === kind),
     ) ??
-    (relay !== undefined
+    (relay !== undefined && CODEXHOST_FORK_FEATURES.officialRelay
       ? "relay"
-      : addresses.some((entry) => entry.kind === "lan")
+      : CODEXHOST_FORK_FEATURES.lanRemoteAccess && addresses.some((entry) => entry.kind === "lan")
         ? "lan"
         : "tailscale-https");
   // Only keep a relay card on legacy v1 while that card itself is actively running v1;
@@ -202,8 +217,11 @@ export function ConnectionCard({
     : direct && background !== undefined && !background.lan && selected !== undefined;
   const primaryMethods: Kind[] = useMemo(
     () => [
-      ...(relay !== undefined ? (["relay", "self-hosted-relay"] as const) : []),
-      "lan",
+      ...(relay !== undefined && CODEXHOST_FORK_FEATURES.officialRelay ? (["relay"] as const) : []),
+      ...(relay !== undefined && CODEXHOST_FORK_FEATURES.selfHostedRelay
+        ? (["self-hosted-relay"] as const)
+        : []),
+      ...(CODEXHOST_FORK_FEATURES.lanRemoteAccess ? (["lan"] as const) : []),
       "tailscale-https",
     ],
     [relay],

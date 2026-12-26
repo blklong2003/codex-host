@@ -33,6 +33,7 @@ import type {
   RemotePeerState,
   RemotePeerUpgradeState,
 } from "@codexhost/shared-contracts";
+import { CODEXHOST_FORK_FEATURES } from "@codexhost/shared-contracts/fork-features";
 import { remotePeersApi } from "./api.ts";
 import { AccountDevicesCard } from "./AccountDevicesCard.tsx";
 import {
@@ -1006,7 +1007,9 @@ export function RemotePeersPanel({
               const peerOsKind = normalizeHostPlatform(peer.platform);
               const peerOsLabel = hostPlatformLabel(peer.platform);
               const dotDescription = `${t(PEER_COLOR_LABEL[peerColor])} · ${t(STATE_LABEL[peer.state])}`;
-              const hasUpgradeSlot = upgrading || upgradeSucceeded || outdated;
+              const hasUpgradeSlot =
+                CODEXHOST_FORK_FEATURES.productUpdates &&
+                (upgrading || upgradeSucceeded || outdated);
 
               const rowIssues =
                 showLastError || (upgradeFailed && upgrade?.error) ? (
@@ -1356,12 +1359,15 @@ export function RemotePeersPanel({
               );
             })
           )}
-          <AccountDevicesCard
-            t={t}
-            mode="inline-peers"
-            pairedNodeIds={pairedNodeIds}
-            onUnpairedCountChange={setUnpairedAccountDevices}
-          />
+          {CODEXHOST_FORK_FEATURES.officialAccountAndSync &&
+            CODEXHOST_FORK_FEATURES.officialRelay && (
+              <AccountDevicesCard
+                t={t}
+                mode="inline-peers"
+                pairedNodeIds={pairedNodeIds}
+                onUnpairedCountChange={setUnpairedAccountDevices}
+              />
+            )}
         </SettingsGroup>
       )}
 

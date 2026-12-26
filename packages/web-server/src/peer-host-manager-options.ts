@@ -51,6 +51,8 @@ export interface PeerHostManagerOptions {
   relayPoll?: { intervalMs: number; timeoutMs: number };
   /** Optional cached latest stable release resolver shared across all configured peers. */
   latestRelease?: PeerLatestReleaseCache;
+  /** Whether existing Relay v2 peers may fetch the official directory or open relay tunnels. */
+  relayV2Enabled?: boolean;
   /** Optional local server version exposed alongside `remote-peers/list`. */
   localVersion?: string;
   /** Override upgrade progress polling timings (used in tests). */

@@ -42,6 +42,7 @@ import {
 } from "./connect-devices-host-adapter.ts";
 import { isSelfHostedRelayOutdated, relayPreparing } from "./RelayControl.tsx";
 import { setSelfHostedRelayUpdateAvailable } from "./update-badge-store.ts";
+import { CODEXHOST_FORK_FEATURES } from "@codexhost/shared-contracts/fork-features";
 import { RelayMigrationBanner } from "./RelayMigrationBanner.tsx";
 import { RelayMigrationModal } from "./RelayMigrationModal.tsx";
 import { subscribeRelayStateChanged } from "./relay-migration-events.ts";
@@ -445,7 +446,9 @@ function ShareThisComputerPanel({
   );
   return (
     <div className={css.groups}>
-      <RelayMigrationBanner variant="inline" accessState={data} t={t} />
+      {(CODEXHOST_FORK_FEATURES.officialRelay || CODEXHOST_FORK_FEATURES.selfHostedRelay) && (
+        <RelayMigrationBanner variant="inline" accessState={data} t={t} />
+      )}
       <ConnectionCard
         data={data}
         busy={working}

@@ -1,3 +1,4 @@
+import { CODEXHOST_FORK_FEATURES } from "@codexhost/shared-contracts/fork-features";
 import type { RendererSettingsPageDefinition, RendererSettingsPageMountContext } from "./core.js";
 import {
   CONTRIBUTORS_DATA_URL,
@@ -255,27 +256,31 @@ export function createAboutSettingsPage(
       brandMeta.append(titleRow, tagline);
 
       const client = getClient();
-      const brandActions = createGitHubStarControl(doc, messages, client, context.signal, true);
-      if (context.navigateToPage) {
-        const navigateToSponsor = context.navigateToPage;
-        const sponsorButton = doc.createElement("button");
-        sponsorButton.type = "button";
-        sponsorButton.className = "settings-github-pill";
-        const heartWrap = doc.createElement("span");
-        heartWrap.style.display = "inline-flex";
-        heartWrap.style.alignItems = "center";
-        heartWrap.style.color = "light-dark(#e11d48, #fb7185)";
-        heartWrap.setAttribute("aria-hidden", "true");
-        heartWrap.append(createRendererSettingsIcon("heart", 14));
-        const sponsorLabel = doc.createElement("span");
-        sponsorLabel.textContent = messages.aboutSponsorButton;
-        sponsorButton.append(heartWrap, sponsorLabel);
-        sponsorButton.addEventListener("click", () => {
-          navigateToSponsor("sponsor");
-        });
-        brandActions.append(sponsorButton);
+      if (CODEXHOST_FORK_FEATURES.officialCommunityAndSponsor) {
+        const brandActions = createGitHubStarControl(doc, messages, client, context.signal, true);
+        if (context.navigateToPage) {
+          const navigateToSponsor = context.navigateToPage;
+          const sponsorButton = doc.createElement("button");
+          sponsorButton.type = "button";
+          sponsorButton.className = "settings-github-pill";
+          const heartWrap = doc.createElement("span");
+          heartWrap.style.display = "inline-flex";
+          heartWrap.style.alignItems = "center";
+          heartWrap.style.color = "light-dark(#e11d48, #fb7185)";
+          heartWrap.setAttribute("aria-hidden", "true");
+          heartWrap.append(createRendererSettingsIcon("heart", 14));
+          const sponsorLabel = doc.createElement("span");
+          sponsorLabel.textContent = messages.aboutSponsorButton;
+          sponsorButton.append(heartWrap, sponsorLabel);
+          sponsorButton.addEventListener("click", () => {
+            navigateToSponsor("sponsor");
+          });
+          brandActions.append(sponsorButton);
+        }
+        brand.append(mark, brandMeta, brandActions);
+      } else {
+        brand.append(mark, brandMeta);
       }
-      brand.append(mark, brandMeta, brandActions);
 
       const heroSummary = doc.createElement("p");
       heroSummary.className = "about-hero-summary";
@@ -287,8 +292,9 @@ export function createAboutSettingsPage(
       // 3. Visual Hero Stage: Interactive 2D Gravity Contributors Pool
       const poolHost = doc.createElement("div");
       poolHost.className = "about-pool-host";
-      const remoteUrl =
-        config.remoteContributorsUrl === undefined
+      const remoteUrl = !CODEXHOST_FORK_FEATURES.officialCommunityAndSponsor
+        ? null
+        : config.remoteContributorsUrl === undefined
           ? CONTRIBUTORS_DATA_URL
           : config.remoteContributorsUrl;
       let activeDataset: ContributorsDataset =
@@ -417,8 +423,8 @@ export function createAboutSettingsPage(
       page.append(header, heroShell, poolHost, rosterShell, linksShell);
       context.content.append(page);
 
-      // Async version badge check (preserves existing contract)
-      if (client) {
+      // Async version badge check (preserves existing contract when product updates are enabled)
+      if (CODEXHOST_FORK_FEATURES.productUpdates && client) {
         void runBoundedRendererUpdateRequest(() => client.checkUpdate(), context.signal)
           .then((result) => {
             if (context.signal.aborted || !result?.currentVersion) return;

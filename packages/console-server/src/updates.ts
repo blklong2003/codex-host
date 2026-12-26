@@ -88,6 +88,8 @@ export interface CreateConsoleUpdatesOptions {
   onHandedOff(): void;
   /** Terminal commands must stay alive until the Updater confirms handoff. */
   waitForHandoff?: boolean;
+  /** Whether official product updates are available in this build. */
+  productUpdates?: boolean;
   environment?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
   /** Process the Updater waits on before installing: this console. */
@@ -136,6 +138,33 @@ function installationKind(metadata: DistributionMetadata): UpdateInstallation {
 }
 
 export function createConsoleUpdates(options: CreateConsoleUpdatesOptions): ConsoleUpdates {
+  if (options.productUpdates === false) {
+    const disabledMessage = "Application updates are disabled in this personal build";
+    return Object.freeze({
+      async check(target: ConsoleUpdateTarget): Promise<UpdateCheckResult> {
+        return {
+          currentVersion: target.distribution?.version ?? "0.0.0",
+          installation: target.distribution ? installationKind(target.distribution) : null,
+          latestVersion: null,
+          updateAvailable: false,
+          installationAvailable: false,
+          releaseNotes: null,
+          releaseNotesUrl: null,
+          status: null,
+          error: disabledMessage,
+        };
+      },
+      async releases(): Promise<UpdateReleaseHistoryResult> {
+        return { releases: [], fetchedAt: null, degraded: true };
+      },
+      async start(): Promise<UpdateStartResult> {
+        throw new ConsoleUpdateError("unsupported", disabledMessage);
+      },
+      async status(): Promise<UpdateStatusResult> {
+        return { status: null };
+      },
+    });
+  }
   const environment = options.environment ?? process.env;
   const platform = options.platform ?? process.platform;
   const manager = options.manager ?? createBackgroundUpdateManager({ platform, environment });

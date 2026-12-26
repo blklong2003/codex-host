@@ -16,6 +16,7 @@ import type {} from "@deepseek-ai/dsh-client-ui-workspace/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import type { WorkspaceId } from "@deepseek-ai/dsh-api-workspace-controller/client";
 import type {} from "@deepseek-ai/dsh-client-ui-settings/client";
+import { CODEXHOST_FORK_FEATURES } from "@codexhost/shared-contracts/fork-features";
 import { GROUPS_CHANGED_EVENT } from "@codexhost/shared-contracts/group-chat";
 import {
   RELAY_MIGRATION_PROGRESS_EVENT,
@@ -358,9 +359,11 @@ export const inject = [
 ];
 
 /** Console settings pages shown in Web settings, with update badge wired onto the updates page. */
-const HOST_SETTINGS_PAGES = HOST_SETTINGS_PAGE_SPECS.map((entry) =>
-  entry.hasUpdateBadge ? { ...entry, badge: hostUpdateBadge } : entry,
-);
+const HOST_SETTINGS_PAGES = HOST_SETTINGS_PAGE_SPECS.filter(({ pageId }) => {
+  if (pageId === "updates") return CODEXHOST_FORK_FEATURES.productUpdates;
+  if (pageId === "sponsor") return CODEXHOST_FORK_FEATURES.officialCommunityAndSponsor;
+  return true;
+}).map((entry) => (entry.hasUpdateBadge ? { ...entry, badge: hostUpdateBadge } : entry));
 
 /**
  * Contribute the sidebar entry and its main-column page.
@@ -2103,18 +2106,20 @@ export function apply(ctx: ClientContext): void {
       };
     }, "ui-codexhost: codex desktop setting");
   }
-  ctx.slots.inject("sidebar.footer.action", () =>
-    ctx.slots.register(
-      {
-        name: "sidebar.footer.action",
-        id: "codexhost-sidebar-star-card",
-        order: 5,
-        locale: NS,
-        inject: (): SidebarStarCardFace => ({ connection: ctx.connection }),
-      },
-      SidebarStarCard,
-    ),
-  );
+  if (CODEXHOST_FORK_FEATURES.officialCommunityAndSponsor) {
+    ctx.slots.inject("sidebar.footer.action", () =>
+      ctx.slots.register(
+        {
+          name: "sidebar.footer.action",
+          id: "codexhost-sidebar-star-card",
+          order: 5,
+          locale: NS,
+          inject: (): SidebarStarCardFace => ({ connection: ctx.connection }),
+        },
+        SidebarStarCard,
+      ),
+    );
+  }
   ctx.slots.inject("sidebar.footer.action", () =>
     ctx.slots.register(
       {
@@ -2158,7 +2163,9 @@ export function apply(ctx: ClientContext): void {
         order: 20,
         group: "connectivity",
         icon: "remote",
-        badge: selfHostedRelayUpdateBadge,
+        ...(CODEXHOST_FORK_FEATURES.selfHostedRelay && CODEXHOST_FORK_FEATURES.productUpdates
+          ? { badge: selfHostedRelayUpdateBadge }
+          : {}),
         label: () => t("remoteAccess"),
         keywords: () => buildConnectDevicesSectionKeywords(t),
         locale: NS,
@@ -2166,21 +2173,23 @@ export function apply(ctx: ClientContext): void {
       LazyConnectDevicesSection,
     ),
   );
-  ctx.slots.inject("settings.section", () =>
-    ctx.slots.register(
-      {
-        name: "settings.section",
-        id: "codexhost-account-sync",
-        order: 21,
-        group: "connectivity",
-        icon: "accounts",
-        label: () => t("settings.accountSync"),
-        keywords: () => buildAccountSyncSectionKeywords(t),
-        locale: NS,
-      },
-      LazyAccountSettingsSection,
-    ),
-  );
+  if (CODEXHOST_FORK_FEATURES.officialAccountAndSync) {
+    ctx.slots.inject("settings.section", () =>
+      ctx.slots.register(
+        {
+          name: "settings.section",
+          id: "codexhost-account-sync",
+          order: 21,
+          group: "connectivity",
+          icon: "accounts",
+          label: () => t("settings.accountSync"),
+          keywords: () => buildAccountSyncSectionKeywords(t),
+          locale: NS,
+        },
+        LazyAccountSettingsSection,
+      ),
+    );
+  }
   HOST_SETTINGS_PAGES.forEach((entry) => {
     ctx.slots.inject("settings.section", () =>
       ctx.slots.register(
@@ -2439,16 +2448,20 @@ export function apply(ctx: ClientContext): void {
     () => watchAuthentication((ctx.get("connection") as ConnectionHandle).state),
     "ui-codexhost: enter sign-in when the token is revoked",
   );
-  ctx.effect(
-    () =>
-      watchReleaseAnnouncement({
-        connection: ctx.get("connection") as ConnectionHandle,
-        locale,
-        colorScheme,
-      }),
-    "ui-codexhost: release announcement",
-  );
-  const mobileNotifications = getMobileNotificationsBridge();
+  if (CODEXHOST_FORK_FEATURES.productUpdates) {
+    ctx.effect(
+      () =>
+        watchReleaseAnnouncement({
+          connection: ctx.get("connection") as ConnectionHandle,
+          locale,
+          colorScheme,
+        }),
+      "ui-codexhost: release announcement",
+    );
+  }
+  const mobileNotifications = CODEXHOST_FORK_FEATURES.mobileApnsPush
+    ? getMobileNotificationsBridge()
+    : undefined;
   if (mobileNotifications !== undefined) {
     ctx.inject(["uiSession", "layout"], (scope) => {
       scope.effect(

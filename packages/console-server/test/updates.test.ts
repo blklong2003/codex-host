@@ -721,4 +721,29 @@ describe("console updates", () => {
     expect(result.error).not.toContain("alice");
     expect(result.error).not.toContain("pw@");
   });
+
+  it("returns a disabled, zero-network update service when productUpdates is false", async () => {
+    const fetchLatest = vi.fn(async () => {
+      throw new Error("official release discovery must not run");
+    });
+    const updates = createConsoleUpdates({
+      onHandedOff: vi.fn(),
+      productUpdates: false,
+      fetchLatest,
+    });
+    const target: ConsoleUpdateTarget = {
+      distribution: null,
+      appDirectory: root,
+      runtimeDescriptorPath: null,
+      codexhostRunning: false,
+    };
+    const checked = await updates.check(target);
+    expect(checked.updateAvailable).toBe(false);
+    expect(checked.latestVersion).toBeNull();
+    expect(checked.error).toContain("disabled");
+    expect(await updates.releases?.()).toEqual({ releases: [], fetchedAt: null, degraded: true });
+    expect(await updates.status()).toEqual({ status: null });
+    await expect(updates.start(target)).rejects.toThrow("disabled");
+    expect(fetchLatest).not.toHaveBeenCalled();
+  });
 });

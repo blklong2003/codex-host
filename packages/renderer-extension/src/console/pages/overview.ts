@@ -1,3 +1,4 @@
+import { CODEXHOST_FORK_FEATURES } from "@codexhost/shared-contracts/fork-features";
 import { consolePost } from "../api.js";
 import { confirmAction } from "../confirm.js";
 import { button, h } from "../dom.js";
@@ -140,7 +141,7 @@ export function createOverviewPage(
             );
           }),
         );
-        if (state.update?.updateAvailable) {
+        if (CODEXHOST_FORK_FEATURES.productUpdates && state.update?.updateAvailable) {
           actions.append(
             button(document, `${messages.viewUpdate} · ${state.update.latestVersion ?? ""}`, () =>
               navigate("updates"),

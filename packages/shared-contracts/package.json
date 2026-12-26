@@ -36,6 +36,10 @@
       "types": "./dist/constants.d.ts",
       "import": "./dist/constants.js"
     },
+    "./fork-features": {
+      "types": "./dist/fork-features.d.ts",
+      "import": "./dist/fork-features.js"
+    },
     "./annotations": {
       "types": "./dist/response-annotation.d.ts",
       "import": "./dist/response-annotation.js"

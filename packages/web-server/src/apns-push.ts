@@ -817,7 +817,7 @@ export class ApnsPushNotifier {
 
 export interface WebNotificationStack {
   readonly push: PushNotifier;
-  readonly apns: ApnsPushNotifier;
+  readonly apns?: ApnsPushNotifier | undefined;
   readonly liveActivity: ApnsLiveActivityTracker | undefined;
   readonly shellStream: ShellNotificationStream;
   watchPeer(hostId: string, realtime: NonNullable<ChHostClient["realtime"]>): { close(): void };
@@ -866,6 +866,8 @@ export function createWebNotificationStack(options: {
   hostName: () => string;
   gatewayAuthToken?: string | undefined;
   gatewayAuthOrigin?: string | undefined;
+  /** Whether the official iOS APNs gateway is enabled. Local Web Push is independent. */
+  apnsEnabled?: boolean;
   fetchImpl?: typeof fetch | undefined;
   shellStream?: ShellNotificationStream | undefined;
 }): WebNotificationStack {
@@ -876,24 +878,27 @@ export function createWebNotificationStack(options: {
     accessTokens === undefined
       ? undefined
       : (owner: string) => owner === localCredential || accessTokens.has(owner);
+  const apnsEnabled = options.apnsEnabled !== false;
   const gatewayConfig =
-    options.gatewayAuthToken === undefined ? readApnsGatewayConfig(data) : undefined;
+    apnsEnabled && options.gatewayAuthToken === undefined ? readApnsGatewayConfig(data) : undefined;
   const gatewayAuthToken = options.gatewayAuthToken ?? gatewayConfig?.authToken;
   const gatewayAuthOrigin = options.gatewayAuthOrigin ?? gatewayConfig?.gatewayOrigin;
-  const apns = new ApnsPushNotifier(data, {
-    hostId,
-    hostName,
-    ...(isOwnerValid === undefined ? {} : { isOwnerValid }),
-    ...(gatewayAuthToken === undefined ? {} : { gatewayAuthToken }),
-    ...(gatewayAuthOrigin === undefined ? {} : { gatewayAuthOrigin }),
-    ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
-  });
+  const apns = apnsEnabled
+    ? new ApnsPushNotifier(data, {
+        hostId,
+        hostName,
+        ...(isOwnerValid === undefined ? {} : { isOwnerValid }),
+        ...(gatewayAuthToken === undefined ? {} : { gatewayAuthToken }),
+        ...(gatewayAuthOrigin === undefined ? {} : { gatewayAuthOrigin }),
+        ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+      })
+    : undefined;
   if (accessTokens !== undefined && isOwnerValid !== undefined) {
     push.retainOwners(isOwnerValid);
-    apns.retainOwners(isOwnerValid);
+    apns?.retainOwners(isOwnerValid);
     accessTokens.onRevoked((id) => {
       push.dropOwner(id);
-      apns.dropOwner(id);
+      apns?.dropOwner(id);
       shellStream.revokeCredential(id);
     });
   }
@@ -902,10 +907,10 @@ export function createWebNotificationStack(options: {
     shellStream.publish(meta.eventId, message);
   };
   const hasListeners = (): boolean => events.clientCount > 0 || shellStream.hasDemand;
-  const liveActivity = realtime ? new ApnsLiveActivityTracker(realtime, apns) : undefined;
+  const liveActivity = realtime && apns ? new ApnsLiveActivityTracker(realtime, apns) : undefined;
   const localNotifications = realtime
     ? new ChPushNotifications(realtime, push, {
-        apns,
+        ...(apns ? { apns } : {}),
         hostId,
         hostName,
         onInteractions: (update) => liveActivity?.syncInteractions(update),
@@ -920,7 +925,7 @@ export function createWebNotificationStack(options: {
     shellStream,
     watchPeer: (peerHostId, peerRealtime) =>
       new ChPushNotifications(peerRealtime, push, {
-        apns,
+        ...(apns ? { apns } : {}),
         hostId,
         hostName,
         onNotification,
@@ -930,7 +935,7 @@ export function createWebNotificationStack(options: {
       }),
     register: (rpc) => {
       push.register(rpc);
-      apns.register(rpc);
+      apns?.register(rpc);
     },
     close: () => {
       localNotifications?.close();

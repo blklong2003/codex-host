@@ -12,6 +12,7 @@ import { hasLauncherManagedUpdateRuntime, prepareDelegationRuntime } from "./run
 import { createHostUpdateCoordinator } from "./update-coordinator.js";
 import { HostReleaseAnnouncement } from "./release-announcement.js";
 import { HostProductTelemetry } from "./product-telemetry.js";
+import { CODEXHOST_FORK_FEATURES } from "@codexhost/shared-contracts/fork-features";
 import { prepareLocalCodex } from "./native-account-host.js";
 import { startClientChannelServer } from "./client-channel-server.js";
 import { startConsoleControlServer } from "./console-control-server.js";
@@ -149,7 +150,9 @@ export async function runSharedHostService(
         const runtimePath = hostEnvironment.CODEXHOST_HOST_RUNTIME_PATH;
         let runningTasksCount = (): number => 0;
         const updateCoordinator =
-          runtimePath && hasLauncherManagedUpdateRuntime(hostEnvironment, runtimePath)
+          CODEXHOST_FORK_FEATURES.productUpdates &&
+          runtimePath &&
+          hasLauncherManagedUpdateRuntime(hostEnvironment, runtimePath)
             ? createHostUpdateCoordinator({
                 hostRuntimePath: runtimePath,
                 environment: hostEnvironment,
@@ -157,18 +160,19 @@ export async function runSharedHostService(
                 background: { enabled: true },
               })
             : undefined;
-        const releaseAnnouncement = new HostReleaseAnnouncement(
-          fileURLToPath(runtimeUrl),
-          hostEnvironment,
-        );
-        const productTelemetry = new HostProductTelemetry({
-          runtimePath: fileURLToPath(runtimeUrl),
-          environment: hostEnvironment,
-        });
-        if (hostEnvironment.CODEXHOST_REMOTE_SSH_MANAGED === "1") {
+        const releaseAnnouncement = CODEXHOST_FORK_FEATURES.productUpdates
+          ? new HostReleaseAnnouncement(fileURLToPath(runtimeUrl), hostEnvironment)
+          : undefined;
+        const productTelemetry = CODEXHOST_FORK_FEATURES.productTelemetry
+          ? new HostProductTelemetry({
+              runtimePath: fileURLToPath(runtimeUrl),
+              environment: hostEnvironment,
+            })
+          : undefined;
+        if (productTelemetry && hostEnvironment.CODEXHOST_REMOTE_SSH_MANAGED === "1") {
           productTelemetry.recordSurface("ssh-remote");
         }
-        productTelemetry.start();
+        productTelemetry?.start();
         const availabilityCache = new HarnessAvailabilityCache(
           path.join(env.CODEXHOST_DATA_DIR, "cache", "harness-availability-v1.json"),
         );
@@ -197,8 +201,9 @@ export async function runSharedHostService(
           broadcastCodexAuthChanged: official.broadcastCodexAuthChanged,
           modelPrices: prices,
           usageStatistics,
-          releaseAnnouncement,
-          productTelemetry,
+          ...(releaseAnnouncement ? { releaseAnnouncement } : {}),
+          ...(productTelemetry ? { productTelemetry } : {}),
+          officialCommunityEnabled: CODEXHOST_FORK_FEATURES.officialCommunityAndSponsor,
           availabilityCache,
           accountInspections,
           ...(updateCoordinator ? { updateCoordinator } : {}),
@@ -246,8 +251,9 @@ export async function runSharedHostService(
           hostExtensions: host.hostExtensions,
           store,
           prices,
-          releaseAnnouncement,
-          productTelemetry,
+          ...(releaseAnnouncement ? { releaseAnnouncement } : {}),
+          ...(productTelemetry ? { productTelemetry } : {}),
+          officialCommunityEnabled: CODEXHOST_FORK_FEATURES.officialCommunityAndSponsor,
           availabilityCache,
           accountInspections,
           ...(updateCoordinator ? { updateCoordinator } : {}),
@@ -320,7 +326,7 @@ export async function runSharedHostService(
           return await running;
         } finally {
           await availabilityCache.flush();
-          productTelemetry.close();
+          productTelemetry?.close();
           updateCoordinator?.dispose?.();
           supervisor.close();
           process.removeListener("SIGTERM", stop);
