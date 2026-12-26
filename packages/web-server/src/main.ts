@@ -1138,7 +1138,12 @@ const server = createWebServer((request, response) => {
         return;
       }
     }
-    if (await tryServeAccountConnectPair(pathname, request, response, accountServices)) return;
+    if (
+      CODEXHOST_FORK_FEATURES.officialAccountAndSync &&
+      (await tryServeAccountConnectPair(pathname, request, response, accountServices))
+    ) {
+      return;
+    }
     let requestAuth: RequestAuth | undefined;
     if (auth !== undefined) {
       const admission = await auth.gate(request, response, pathname);
