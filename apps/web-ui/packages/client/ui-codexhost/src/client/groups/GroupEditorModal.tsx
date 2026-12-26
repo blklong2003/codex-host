@@ -16,6 +16,7 @@ import { DEFAULT_GROUP_MAX_AGENT_HOPS } from "@codexhost/shared-contracts/group-
 import { localizeHarnessPresentation } from "@codexhost/shared-contracts/constants";
 import { resolveRemotePeerColor } from "@codexhost/shared-contracts/remote-peers";
 import {
+  harnessIdSchema,
   harnessThinkingOptionIdSchema,
   isKnownHarnessDefaultModel,
   roleModelToSelectionKey,
@@ -26,8 +27,6 @@ import {
   type GroupRoom,
   type GroupUnmentionedPolicy,
   type HarnessPermissionModeId,
-  type RoleAccentColor,
-  type RoleAvatar as RoleAvatarRef,
 } from "@codexhost/shared-contracts";
 import type { ModelCatalog, ModelProviderGroup } from "@deepseek-ai/dsh-api-remotes/client";
 import type { SessionId, SessionListState } from "@deepseek-ai/dsh-api-session-controller/client";
@@ -75,6 +74,12 @@ import { PLAIN_HARNESS_ACCENT, resolveAccentHex, RoleBezelAvatar } from "./Group
 import { GroupMemberManagement } from "./GroupMemberManagement.tsx";
 import type { MemberOrder } from "./group-members.ts";
 import { GroupEditorLeaderBar } from "./GroupEditorLeaderBar.tsx";
+import {
+  GroupRoleDraftHarness,
+  changeRoleDraftHarness,
+  roleDraftHarnessOverride,
+  type DraftMember,
+} from "./GroupRoleDraftHarness.tsx";
 import { useImeGuard } from "./ime-guard.ts";
 import type { GroupStore } from "./store.ts";
 import {
@@ -95,30 +100,6 @@ import css from "./GroupEditorModal.module.css";
 
 type PickerTab = "roles" | "harnesses" | "existing";
 type HostScope = "local" | "all" | string;
-
-interface DraftMember {
-  readonly key: string;
-  readonly kind: "role" | "harness" | "existing";
-  readonly hostId?: string | undefined;
-  readonly hostDisplayName?: string | undefined;
-  readonly hostColor?: string | undefined;
-  readonly cwd?: string | undefined;
-  readonly roleSlug?: string | undefined;
-  readonly roleAvatar?: RoleAvatarRef | undefined;
-  readonly roleAccent?: RoleAccentColor | undefined;
-  readonly roleModelLabel?: string | undefined;
-  readonly harnessId?: string | undefined;
-  readonly harnessLabel?: string | undefined;
-  readonly threadId?: string | undefined;
-  readonly workspaceLabel?: string | undefined;
-  readonly defaultName: string;
-  readonly displayName: string;
-  readonly model?: string | undefined;
-  readonly thinkingOptionId?: string | undefined;
-  readonly permissionModeId?: HarnessPermissionModeId | undefined;
-  readonly permissionTouched?: boolean | undefined;
-  readonly worktree: boolean;
-}
 
 interface RemoteCatalogCacheEntry {
   readonly status: "idle" | "loading" | "ready" | "error";
@@ -1213,6 +1194,7 @@ function GroupEditorModalContent({
     const permKey = groupMemberPermissionKey(role.harnessId, targetCwd, targetHostId);
     const highestPermissionModeId = findHighestPermissionModeId(permissionModes.get(permKey));
     const remoteFields = remoteDraftFieldsForActiveHost();
+    const roleModelLabel = roleModelDisplayName(effectiveCatalog, role.harnessId, role.model);
     setSelected((prev) => {
       const displayName = nextUniqueDisplayName(role.name, prev, existingMemberNames);
       return [
@@ -1224,7 +1206,9 @@ function GroupEditorModalContent({
           roleSlug: role.slug,
           roleAvatar: role.avatar,
           roleAccent: role.accentColor,
-          roleModelLabel: roleModelDisplayName(effectiveCatalog, role.harnessId, role.model),
+          roleDefaultHarnessId: role.harnessId,
+          roleDefaultModelLabel: roleModelLabel,
+          roleModelLabel,
           harnessId: role.harnessId,
           harnessLabel: harnessDisplayName(effectiveCatalog, role.harnessId),
           defaultName: displayName,
@@ -1328,29 +1312,35 @@ function GroupEditorModalContent({
     );
   };
 
+  const updateRoleHarness = (
+    key: string,
+    nextHarnessId: string,
+    itemHostId: string | undefined,
+    itemCwd: string,
+  ): void => {
+    const hostCatalog = catalogForHost(itemHostId);
+    const nextGroup = harnessGroupFor(itemHostId, nextHarnessId);
+    const permKey = groupMemberPermissionKey(nextHarnessId, itemCwd, itemHostId);
+    const highestPermissionModeId = findHighestPermissionModeId(permissionModes.get(permKey));
+    const harnessLabel = nextGroup?.name ?? harnessDisplayName(hostCatalog, nextHarnessId);
+    setSelected((prev) =>
+      prev.map((item) =>
+        item.key === key
+          ? changeRoleDraftHarness(item, nextHarnessId, harnessLabel, highestPermissionModeId)
+          : item,
+      ),
+    );
+  };
+
   const removeDraft = (key: string): void => {
     setSelected((prev) => prev.filter((item) => item.key !== key));
   };
 
-  // Omit `handle` so the backend auto-generates a unique internal handle automatically.
   const buildInputs = (): GroupCreateMemberInput[] =>
     selected.map((item): GroupCreateMemberInput => {
       const displayName = item.displayName.trim() || item.defaultName;
       const itemHostId = draftHostIdFor(item);
       const itemCwd = draftCwdFor(item);
-      const itemWorktreeAllowed = canUseWorktreeFor(itemHostId, itemCwd);
-      const mixedRemoteFields = remoteDraftTarget(item);
-
-      if (item.kind === "role" && item.roleSlug !== undefined) {
-        return {
-          kind: "role",
-          roleSlug: item.roleSlug,
-          displayName,
-          ...mixedRemoteFields,
-          ...(item.permissionModeId ? { permissionModeId: item.permissionModeId } : {}),
-          ...(itemWorktreeAllowed && item.worktree ? { worktree: true } : {}),
-        };
-      }
       if (item.kind === "existing" && item.threadId !== undefined) {
         return {
           kind: "existing",
@@ -1367,18 +1357,25 @@ function GroupEditorModalContent({
         rawThinking.trim().length > 0 && validEfforts.some((effort) => effort.id === rawThinking)
           ? rawThinking
           : "";
-      return {
-        kind: "harness",
-        harnessId: item.harnessId ?? "codex",
+      const settings = {
         displayName,
-        ...mixedRemoteFields,
+        ...remoteDraftTarget(item),
         ...(item.permissionModeId ? { permissionModeId: item.permissionModeId } : {}),
         ...(model.trim().length > 0 ? { model: selectionKeyToRoleModel(model) } : {}),
         ...(thinkingOptionId.length > 0
           ? { thinkingOptionId: harnessThinkingOptionIdSchema.parse(thinkingOptionId) }
           : {}),
-        ...(itemWorktreeAllowed && item.worktree ? { worktree: true } : {}),
+        ...(item.worktree && canUseWorktreeFor(itemHostId, itemCwd) ? { worktree: true } : {}),
       };
+      if (item.kind === "role" && item.roleSlug !== undefined)
+        return {
+          ...settings,
+          kind: "role",
+          roleSlug: item.roleSlug,
+          ...roleDraftHarnessOverride(item),
+        };
+      const harnessId = harnessIdSchema.parse(item.harnessId ?? "codex");
+      return { ...settings, kind: "harness", harnessId };
     });
 
   const effectiveLeaderKey = useMemo(() => {
@@ -2316,8 +2313,11 @@ function GroupEditorModalContent({
                   remotePeerIdFromHostId(itemHostId);
                 const itemHostColor = itemPeer?.color ?? item.hostColor;
                 const showDraftHostPill = !isRemoteRoom && item.hostId !== undefined;
+                const itemHostCatalog = catalogForHost(itemHostId);
                 const harnessGroup =
-                  item.kind === "harness" ? harnessGroupFor(itemHostId, item.harnessId) : undefined;
+                  item.kind !== "existing"
+                    ? harnessGroupFor(itemHostId, item.harnessId)
+                    : undefined;
                 const chosenModel = item.model ?? "";
                 const thinkingEfforts = harnessGroup
                   ? resolveThinkingEfforts(harnessGroup, chosenModel)
@@ -2425,8 +2425,28 @@ function GroupEditorModalContent({
                 ) : null;
 
                 const paramEntries: Array<{ readonly key: string; readonly node: ReactNode }> = [];
-                if (item.kind === "harness" && hasModelSelect && harnessGroup) {
-                  const defaultModelLabel = resolveHarnessDefaultModelLabel(harnessGroup);
+                if (item.kind === "role") {
+                  paramEntries.push({
+                    key: "harness",
+                    node: (
+                      <GroupRoleDraftHarness
+                        item={item}
+                        catalog={itemHostCatalog}
+                        t={t}
+                        onChange={(harnessId) =>
+                          updateRoleHarness(item.key, harnessId, itemHostId, itemCwd)
+                        }
+                      />
+                    ),
+                  });
+                }
+                if (item.kind !== "existing" && hasModelSelect && harnessGroup) {
+                  const defaultModelLabel =
+                    (item.kind === "role" &&
+                    item.harnessId === item.roleDefaultHarnessId &&
+                    item.roleModelLabel
+                      ? item.roleModelLabel
+                      : undefined) ?? resolveHarnessDefaultModelLabel(harnessGroup);
                   const defaultOptionLabel = defaultModelLabel
                     ? t("editor.modelDefaultNamed", { model: defaultModelLabel })
                     : t("editor.modelDefault");
@@ -2449,7 +2469,7 @@ function GroupEditorModalContent({
                     ),
                   });
                 }
-                if (item.kind === "harness" && hasThinkingSelect && harnessGroup) {
+                if (item.kind !== "existing" && hasThinkingSelect && harnessGroup) {
                   paramEntries.push({
                     key: "thinking",
                     node: (

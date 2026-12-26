@@ -447,22 +447,18 @@ async function legacyCreateRemoteThread(
       notStarted: true,
     });
   }
-  if (role && requestedHarnessRaw !== undefined && role.harnessId !== requestedHarnessRaw) {
-    throw new BridgeError(
-      "INVALID_ARGUMENT",
-      `Role '${role.slug}' uses Harness '${role.harnessId}', which does not match requested Harness '${requestedHarnessRaw}'.`,
-      { notStarted: true },
-    );
-  }
-  const harnessIdRaw = role?.harnessId ?? requestedHarnessRaw;
+  const harnessIdRaw = requestedHarnessRaw ?? role?.harnessId;
   if (!harnessIdRaw) {
     throw new BridgeError("INVALID_ARGUMENT", "harnessId or roleSlug is required");
   }
   const harnessId = c.harnessIdSchema.parse(harnessIdRaw);
+  const sameHarness = role !== null && harnessId === role.harnessId;
   const title = parseOptionalString(input.title);
   const explicitCwd = parseOptionalString(input.cwd);
-  const modelRaw = parseOptionalString(input.model) ?? role?.model;
-  const thinkingOptionId = parseOptionalString(input.thinkingOptionId) ?? role?.thinkingOptionId;
+  const modelRaw = parseOptionalString(input.model) ?? (sameHarness ? role?.model : undefined);
+  const thinkingOptionId =
+    parseOptionalString(input.thinkingOptionId) ??
+    (sameHarness ? role?.thinkingOptionId : undefined);
   const permissionModeId = parseOptionalString(input.permissionModeId);
   const projectlessPrompt = parseOptionalString(input.projectlessPrompt) ?? title ?? "group-chat";
 

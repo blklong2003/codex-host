@@ -1567,15 +1567,11 @@ export class GroupRoomHost {
     if (input.roleSlug !== undefined && !role) {
       throw new DelegationControlError("ROLE_NOT_FOUND", `Role not found: ${input.roleSlug}`);
     }
-    if (role && input.harnessId !== undefined && role.harnessId !== input.harnessId) {
-      throw invalid(
-        `Role '${role.slug}' uses Harness '${role.harnessId}', which does not match requested Harness '${input.harnessId}'.`,
-      );
-    }
-    const harnessId = role?.harnessId ?? input.harnessId;
+    const harnessId = input.harnessId ?? role?.harnessId;
     if (!harnessId) {
       throw invalid("Provide harnessId or roleSlug");
     }
+    const sameHarness = role !== undefined && harnessId === role.harnessId;
     const title = input.title?.trim() || role?.name || harnessId;
     let projectlessWorkspace: ProjectlessWorkspace | undefined;
     let baseCwd = input.cwd;
@@ -1606,9 +1602,10 @@ export class GroupRoomHost {
           cwd: finalCwd,
           title,
           ...(role ? { role } : {}),
-          model: input.model ?? role?.model,
-          ...(input.model === undefined && role?.model ? { storedModel: true } : {}),
-          thinkingOptionId: input.thinkingOptionId ?? role?.thinkingOptionId,
+          model: input.model ?? (sameHarness ? role?.model : undefined),
+          ...(input.model === undefined && sameHarness && role?.model ? { storedModel: true } : {}),
+          thinkingOptionId:
+            input.thinkingOptionId ?? (sameHarness ? role?.thinkingOptionId : undefined),
           ...(input.permissionModeId ? { permissionModeId: input.permissionModeId } : {}),
           ...(projectlessWorkspace
             ? {

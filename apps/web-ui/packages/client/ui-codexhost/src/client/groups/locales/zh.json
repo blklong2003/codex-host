@@ -125,6 +125,7 @@
   "editor.footerAutoName": "未填群名时将自动按成员生成",
   "editor.footerManageHint": "对当前成员的修改会即时保存",
   "editor.footerSelectedCount": "已选 {count} 位成员",
+  "editor.harnessAria": "{name} 使用的 Agent",
   "editor.harnessCaptionModels": "{count} 个可选模型",
   "editor.harnessCaptionReady": "可直接添加",
   "editor.harnessesEmpty": "未检测到可用 Harness。",

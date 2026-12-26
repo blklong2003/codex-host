@@ -408,7 +408,12 @@ const newThreadOptions = {
 };
 
 export const groupCreateMemberInputSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("role"), roleSlug: roleSlugSchema, ...newThreadOptions }),
+  z.strictObject({
+    kind: z.literal("role"),
+    roleSlug: roleSlugSchema,
+    harnessId: harnessIdSchema.optional(),
+    ...newThreadOptions,
+  }),
   z.strictObject({ kind: z.literal("harness"), harnessId: harnessIdSchema, ...newThreadOptions }),
   z.strictObject({
     kind: z.literal("existing"),
@@ -426,7 +431,12 @@ export const groupCliAutoMemberInputSchema = z.strictObject({
 });
 
 export const groupCliMemberInputSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("role"), roleSlug: roleSlugSchema, ...newThreadOptions }),
+  z.strictObject({
+    kind: z.literal("role"),
+    roleSlug: roleSlugSchema,
+    harnessId: harnessIdSchema.optional(),
+    ...newThreadOptions,
+  }),
   z.strictObject({ kind: z.literal("harness"), harnessId: harnessIdSchema, ...newThreadOptions }),
   z.strictObject({
     kind: z.literal("existing"),

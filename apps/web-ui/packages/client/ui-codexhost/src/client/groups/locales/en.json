@@ -125,6 +125,7 @@
   "editor.footerAutoName": "Auto-named from members if left blank",
   "editor.footerManageHint": "Changes to current members save automatically",
   "editor.footerSelectedCount": "{count} selected",
+  "editor.harnessAria": "Agent for {name}",
   "editor.harnessCaptionModels": "{count} models available",
   "editor.harnessCaptionReady": "Ready to add",
   "editor.harnessesEmpty": "No available Harnesses detected.",

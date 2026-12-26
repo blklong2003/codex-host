@@ -178,8 +178,9 @@ export async function planGroupMember(
       }
       if (!role)
         throw new DelegationControlError("ROLE_NOT_FOUND", `Role not found: ${input.roleSlug}`);
-      harnessId = role.harnessId;
+      harnessId = input.harnessId ?? role.harnessId;
     } else harnessId = input.harnessId;
+    const sameHarness = role !== undefined && harnessId === role.harnessId;
     const title = input.displayName ?? role?.name ?? harnessId;
     thread = { threadId: hostThreadIdSchema.parse(memberId), harnessId };
     initialCwd = input.cwd;
@@ -230,9 +231,12 @@ export async function planGroupMember(
               cwd: cwd ?? targetCwd,
               title,
               role,
-              model: input.model ?? role?.model,
-              ...(input.model === undefined && role?.model ? { storedModel: true } : {}),
-              thinkingOptionId: input.thinkingOptionId ?? role?.thinkingOptionId,
+              model: input.model ?? (sameHarness ? role?.model : undefined),
+              ...(input.model === undefined && sameHarness && role?.model
+                ? { storedModel: true }
+                : {}),
+              thinkingOptionId:
+                input.thinkingOptionId ?? (sameHarness ? role?.thinkingOptionId : undefined),
               ...(input.permissionModeId ? { permissionModeId: input.permissionModeId } : {}),
               ...(room.projectlessWorkspace && input.cwd === undefined
                 ? { projectlessWorkspace: room.projectlessWorkspace }
