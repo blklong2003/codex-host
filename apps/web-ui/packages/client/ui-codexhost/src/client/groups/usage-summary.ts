@@ -1,5 +1,6 @@
-/** Pure aggregation and formatting helpers for Group Chat member context and total cost. */
+/** Pure aggregation and formatting helpers for Group Chat member context, tokens, and legacy cost. */
 import type {
+  GroupDelegatedThreadUsage,
   GroupMember,
   GroupMemberUsageSnapshot,
   ThreadUsageSnapshot,
@@ -10,15 +11,38 @@ export const GROUP_CONTEXT_CRITICAL_PERCENT = 90;
 
 export type GroupContextTone = "normal" | "warn" | "critical";
 
-export interface GroupUsageSummary {
+export interface TokenTotals {
+  totalTokens: number | undefined;
+  inputTokens: number | undefined;
+  outputTokens: number | undefined;
+  cachedInputTokens: number | undefined;
+  isTokenLowerBound: boolean;
+}
+
+export interface GroupHarnessTokenUsage extends TokenTotals {
+  readonly harnessId: string;
+}
+
+export interface GroupUsageSummary extends TokenTotals {
   readonly totalCostUsd: number | undefined;
   readonly isCostLowerBound: boolean;
   readonly pricedMemberCount: number;
   readonly activeMemberCount: number;
+  readonly delegatedCount: number;
+  readonly delegatedActiveCount: number;
   readonly totalCredits: number | undefined;
   readonly maxContextPercent: number | undefined;
   readonly maxContextTone: GroupContextTone;
   readonly highContextCount: number;
+  readonly byHarness: readonly GroupHarnessTokenUsage[];
+  readonly maxActiveContextPercent: number | undefined;
+  readonly maxActiveContextTone: GroupContextTone;
+  readonly activeHighContextCount: number;
+}
+
+export interface MemberBranchTokens extends TokenTotals {
+  readonly directTotalTokens: number | undefined;
+  readonly delegatedTotalTokens: number | undefined;
 }
 
 function trimDecimal(value: number, digits = 1): string {
@@ -31,6 +55,14 @@ export function formatGroupTokens(value: number): string {
   if (value < 1_000_000) return `${trimDecimal(value / 1_000)}K`;
   if (value < 1_000_000_000) return `${trimDecimal(value / 1_000_000)}M`;
   return `${trimDecimal(value / 1_000_000_000)}B`;
+}
+
+export function formatGroupTokenTotal(
+  value: number | null | undefined,
+  lowerBound = false,
+): string {
+  if (value === null || value === undefined) return "—";
+  return `${lowerBound ? "≥" : ""}${formatGroupTokens(value)}`;
 }
 
 export function formatGroupUsd(amount: number, lowerBound = false): string {
@@ -70,6 +102,162 @@ export function resolveContextTone(percent: number | undefined): GroupContextTon
   return "normal";
 }
 
+function nonNegativeNumber(value: number | undefined): number | undefined {
+  return value !== undefined && Number.isFinite(value) ? Math.max(0, value) : undefined;
+}
+
+function emptyTokenTotals(): TokenTotals {
+  return {
+    totalTokens: undefined,
+    inputTokens: undefined,
+    outputTokens: undefined,
+    cachedInputTokens: undefined,
+    isTokenLowerBound: false,
+  };
+}
+
+/** Consumed tokens never fall back to live context occupancy. */
+export function resolveConsumedTokenUsage(
+  usage: ThreadUsageSnapshot | null | undefined,
+  error?: string,
+): TokenTotals {
+  const inputTokens = nonNegativeNumber(usage?.inputTokens);
+  const outputTokens = nonNegativeNumber(usage?.outputTokens);
+  const explicitTotal = nonNegativeNumber(usage?.totalTokens);
+  const fallbackTotal =
+    inputTokens === undefined && outputTokens === undefined
+      ? undefined
+      : (inputTokens ?? 0) + (outputTokens ?? 0);
+  const totalTokens = explicitTotal ?? fallbackTotal;
+  return {
+    totalTokens,
+    inputTokens,
+    outputTokens,
+    cachedInputTokens: nonNegativeNumber(usage?.cachedInputTokens),
+    isTokenLowerBound:
+      totalTokens === undefined && ((usage?.contextUsedTokens ?? 0) > 0 || error !== undefined),
+  };
+}
+
+function mergeTokenTotals(target: TokenTotals, source: TokenTotals): void {
+  if (source.totalTokens !== undefined) {
+    target.totalTokens = (target.totalTokens ?? 0) + source.totalTokens;
+  }
+  if (source.inputTokens !== undefined) {
+    target.inputTokens = (target.inputTokens ?? 0) + source.inputTokens;
+  }
+  if (source.outputTokens !== undefined) {
+    target.outputTokens = (target.outputTokens ?? 0) + source.outputTokens;
+  }
+  if (source.cachedInputTokens !== undefined) {
+    target.cachedInputTokens = (target.cachedInputTokens ?? 0) + source.cachedInputTokens;
+  }
+  if (source.isTokenLowerBound) {
+    target.isTokenLowerBound = true;
+  }
+}
+
+function delegatedTokenTotals(
+  delegated: GroupMemberUsageSnapshot["delegatedUsage"] | undefined,
+): TokenTotals {
+  if (!delegated) return emptyTokenTotals();
+  return {
+    totalTokens: delegated.totalTokens ?? undefined,
+    inputTokens: delegated.inputTokens,
+    outputTokens: delegated.outputTokens,
+    cachedInputTokens: delegated.cachedInputTokens,
+    isTokenLowerBound: delegated.isTokenLowerBound,
+  };
+}
+
+export function resolveMemberBranchTokens(
+  snapshot: GroupMemberUsageSnapshot | undefined,
+): MemberBranchTokens {
+  const direct = snapshot
+    ? resolveConsumedTokenUsage(snapshot.usage, snapshot.error)
+    : emptyTokenTotals();
+  const delegated = delegatedTokenTotals(snapshot?.delegatedUsage);
+  const totals = emptyTokenTotals();
+  mergeTokenTotals(totals, direct);
+  mergeTokenTotals(totals, delegated);
+  return {
+    ...totals,
+    directTotalTokens: direct.totalTokens,
+    delegatedTotalTokens: delegated.totalTokens,
+  };
+}
+
+const DELEGATED_STATUS_RANK: Record<GroupDelegatedThreadUsage["status"], number> = {
+  needsYou: 0,
+  running: 1,
+  failed: 2,
+  completed: 3,
+};
+
+export function sortDelegatedUsageThreads(
+  threads: readonly GroupDelegatedThreadUsage[],
+): GroupDelegatedThreadUsage[] {
+  if (threads.length <= 1) return [...threads];
+  const byId = new Map(threads.map((entry) => [entry.threadId, entry]));
+  const roots: GroupDelegatedThreadUsage[] = [];
+  const childrenByParent = new Map<string, GroupDelegatedThreadUsage[]>();
+  for (const entry of threads) {
+    if (entry.parentThreadId !== entry.threadId && byId.has(entry.parentThreadId)) {
+      const siblings = childrenByParent.get(entry.parentThreadId) ?? [];
+      siblings.push(entry);
+      childrenByParent.set(entry.parentThreadId, siblings);
+    } else {
+      roots.push(entry);
+    }
+  }
+  const updatedAtMs = (entry: GroupDelegatedThreadUsage): number => {
+    const value = entry.updatedAt !== undefined ? Date.parse(entry.updatedAt) : Number.NaN;
+    return Number.isFinite(value) ? value : 0;
+  };
+  const metricsById = new Map<string, { rank: number; updatedAt: number }>();
+  const computing = new Set<string>();
+  const metricsOf = (entry: GroupDelegatedThreadUsage) => {
+    const cached = metricsById.get(entry.threadId);
+    if (cached !== undefined) return cached;
+    let rank = DELEGATED_STATUS_RANK[entry.status];
+    let updatedAt = updatedAtMs(entry);
+    if (!computing.has(entry.threadId)) {
+      computing.add(entry.threadId);
+      for (const child of childrenByParent.get(entry.threadId) ?? []) {
+        const childMetrics = metricsOf(child);
+        if (childMetrics.rank < rank) rank = childMetrics.rank;
+        if (childMetrics.updatedAt > updatedAt) updatedAt = childMetrics.updatedAt;
+      }
+      computing.delete(entry.threadId);
+    }
+    const metrics = { rank, updatedAt };
+    metricsById.set(entry.threadId, metrics);
+    return metrics;
+  };
+  const compare = (left: GroupDelegatedThreadUsage, right: GroupDelegatedThreadUsage): number => {
+    const leftMetrics = metricsOf(left);
+    const rightMetrics = metricsOf(right);
+    if (leftMetrics.rank !== rightMetrics.rank) return leftMetrics.rank - rightMetrics.rank;
+    if (leftMetrics.updatedAt !== rightMetrics.updatedAt) {
+      return rightMetrics.updatedAt - leftMetrics.updatedAt;
+    }
+    return left.depth - right.depth || String(left.threadId).localeCompare(String(right.threadId));
+  };
+  const ordered: GroupDelegatedThreadUsage[] = [];
+  const visited = new Set<string>();
+  const append = (entry: GroupDelegatedThreadUsage): void => {
+    if (visited.has(entry.threadId)) return;
+    visited.add(entry.threadId);
+    ordered.push(entry);
+    for (const child of [...(childrenByParent.get(entry.threadId) ?? [])].sort(compare)) {
+      append(child);
+    }
+  };
+  for (const root of [...roots].sort(compare)) append(root);
+  for (const entry of threads) append(entry);
+  return ordered;
+}
+
 function hasUnpricedActivity(snapshot: GroupMemberUsageSnapshot): boolean {
   if (snapshot.error !== undefined) return true;
   const usage = snapshot.usage;
@@ -92,8 +280,14 @@ export function summarizeGroupUsage(
   let isCostLowerBound = false;
   let creditsSum = 0;
   let creditsMemberCount = 0;
+  let delegatedCount = 0;
+  let delegatedActiveCount = 0;
   let maxContextPercent: number | undefined;
   let highContextCount = 0;
+  let delegatedMaxActiveContextPercent: number | undefined;
+  let delegatedHighActiveContextCount = 0;
+  const tokenTotals = emptyTokenTotals();
+  const tokenByHarness = new Map<string, TokenTotals>();
 
   for (const member of activeMembers) {
     const snapshot = snapshotsByMemberId.get(member.memberId);
@@ -124,16 +318,70 @@ export function summarizeGroupUsage(
         highContextCount += 1;
       }
     }
+
+    const directTokens = resolveConsumedTokenUsage(usage, snapshot.error);
+    mergeTokenTotals(tokenTotals, directTokens);
+    const directHarnessTotals = tokenByHarness.get(member.harnessId) ?? emptyTokenTotals();
+    mergeTokenTotals(directHarnessTotals, directTokens);
+    tokenByHarness.set(member.harnessId, directHarnessTotals);
+
+    const delegated = snapshot.delegatedUsage;
+    if (delegated !== undefined) {
+      delegatedCount += delegated.totalCount;
+      delegatedActiveCount += delegated.activeCount;
+      mergeTokenTotals(tokenTotals, delegatedTokenTotals(delegated));
+      for (const group of delegated.byHarness) {
+        const groupTotals = tokenByHarness.get(group.harnessId) ?? emptyTokenTotals();
+        mergeTokenTotals(groupTotals, {
+          totalTokens: group.totalTokens ?? undefined,
+          inputTokens: group.inputTokens,
+          outputTokens: group.outputTokens,
+          cachedInputTokens: group.cachedInputTokens,
+          isTokenLowerBound: group.isTokenLowerBound,
+        });
+        tokenByHarness.set(group.harnessId, groupTotals);
+      }
+      if (delegated.maxActiveContextPercent !== null) {
+        if (
+          delegatedMaxActiveContextPercent === undefined ||
+          delegated.maxActiveContextPercent > delegatedMaxActiveContextPercent
+        ) {
+          delegatedMaxActiveContextPercent = delegated.maxActiveContextPercent;
+        }
+      }
+      delegatedHighActiveContextCount += delegated.highActiveContextCount;
+    }
   }
 
+  const byHarness: GroupHarnessTokenUsage[] = [...tokenByHarness.entries()]
+    .map(([harnessId, totals]) => ({ harnessId, ...totals }))
+    .sort((left, right) => {
+      const tokenDelta = (right.totalTokens ?? -1) - (left.totalTokens ?? -1);
+      if (tokenDelta !== 0) return tokenDelta;
+      return left.harnessId.localeCompare(right.harnessId);
+    });
+  const maxActiveContextPercent =
+    maxContextPercent === undefined
+      ? delegatedMaxActiveContextPercent
+      : delegatedMaxActiveContextPercent === undefined
+        ? maxContextPercent
+        : Math.max(maxContextPercent, delegatedMaxActiveContextPercent);
+
   return {
+    ...tokenTotals,
     totalCostUsd: pricedMemberCount > 0 ? costSum : undefined,
     isCostLowerBound: pricedMemberCount > 0 ? isCostLowerBound : false,
     pricedMemberCount,
     activeMemberCount: activeMembers.length,
+    delegatedCount,
+    delegatedActiveCount,
     totalCredits: creditsMemberCount > 0 ? creditsSum : undefined,
     maxContextPercent,
     maxContextTone: resolveContextTone(maxContextPercent),
     highContextCount,
+    byHarness,
+    maxActiveContextPercent,
+    maxActiveContextTone: resolveContextTone(maxActiveContextPercent),
+    activeHighContextCount: highContextCount + delegatedHighActiveContextCount,
   };
 }

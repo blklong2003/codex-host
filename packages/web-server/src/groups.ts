@@ -252,6 +252,19 @@ function projectRemoteMemberUsageSnapshot(
   return {
     ...snapshot,
     threadId: projectRemoteOwnedThreadId(hostId, snapshot.hostId, snapshot.threadId),
+    ...(snapshot.delegatedThreads !== undefined
+      ? {
+          delegatedThreads: snapshot.delegatedThreads.map((entry) => ({
+            ...entry,
+            threadId: projectRemoteOwnedThreadId(hostId, snapshot.hostId, entry.threadId),
+            parentThreadId: projectRemoteOwnedThreadId(
+              hostId,
+              snapshot.hostId,
+              entry.parentThreadId,
+            ),
+          })),
+        }
+      : {}),
     ...(remote !== undefined ? { remote } : {}),
   };
 }

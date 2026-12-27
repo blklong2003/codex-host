@@ -1,0 +1,247 @@
+/* Hairline-attached delegated sub-session disclosure inside the desktop usage popover. */
+
+.delegatedBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 2px;
+  padding-top: 4px;
+  border-top: var(--dsw-hairline-width) solid var(--dsw-alias-border-l1);
+}
+
+.harnessGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.harnessHeader {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxxs-11);
+  cursor: pointer;
+  text-align: left;
+}
+
+.harnessHeader:hover,
+.harnessHeader[aria-expanded="true"] {
+  color: var(--dsw-alias-label-primary);
+}
+
+.harnessHeader:focus-visible,
+.finishedToggle:focus-visible,
+.subsessionJumpBtn:focus-visible,
+.showMoreBtn:focus-visible {
+  outline: 1.5px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 1px;
+}
+
+.harnessIdentity {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.harnessName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.harnessCount {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.harnessStatus {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.harnessTokens {
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.delegatedList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 1px;
+}
+
+.subsessionRow {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 3px 0;
+}
+
+.depth1 {
+  padding-left: 8px;
+  border-left: var(--dsw-hairline-width) solid var(--dsw-alias-border-l2);
+}
+
+.depth2 {
+  padding-left: 16px;
+  border-left: var(--dsw-hairline-width) solid var(--dsw-alias-border-l2);
+}
+
+.subsessionTop {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.subsessionJumpBtn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-xxxs-11);
+  cursor: pointer;
+  text-align: left;
+}
+
+.subsessionJumpBtn:hover .subsessionTitle {
+  text-decoration: underline;
+}
+
+.subsessionTitle {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subsessionCost {
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.statusDot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.subsessionBottom {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 0;
+  min-width: 0;
+}
+
+.subsessionContextTrack {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 4px;
+  border-radius: var(--dsw-radius-pill);
+  background: var(--dsw-alias-border-l1);
+  overflow: hidden;
+}
+
+.subsessionContextFill {
+  height: 100%;
+  border-radius: var(--dsw-radius-pill);
+  background: var(--dsw-alias-state-business-primary);
+}
+
+.subsessionContextFillWarn {
+  background: var(--dsw-alias-state-warn-primary);
+}
+
+.subsessionContextFillCritical {
+  background: var(--dsw-alias-state-error-primary);
+}
+
+.subsessionContextFillHistory {
+  background: var(--dsw-alias-label-tertiary);
+  opacity: 0.55;
+}
+
+.subsessionContextPct {
+  flex: none;
+  min-width: 28px;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.finishedToggle {
+  align-self: flex-start;
+  padding: 3px 0 1px;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  font: var(--dsw-font-xxxs-11);
+  cursor: pointer;
+}
+
+.finishedToggle:hover {
+  color: var(--dsw-alias-label-secondary);
+  text-decoration: underline;
+}
+
+.showMoreBtn {
+  align-self: flex-start;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-state-business-primary);
+  font: var(--dsw-font-xxxs-11);
+  cursor: pointer;
+}
+
+.showMoreBtn:hover {
+  text-decoration: underline;
+}
+
+.olderNote {
+  padding: 2px 0 1px;
+  color: var(--dsw-alias-label-tertiary);
+  font: var(--dsw-font-xxxs-11);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (pointer: coarse) {
+  .harnessHeader,
+  .finishedToggle,
+  .subsessionJumpBtn,
+  .showMoreBtn {
+    min-height: 44px;
+  }
+}

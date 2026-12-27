@@ -917,6 +917,53 @@ export const groupsUpdateMemberConfigResultSchema = z.object({
   hostId: remotePeerHostIdSchema.optional(),
   configuration: harnessConfigurationStateSchema,
 });
+export const groupDelegatedThreadUsageStatusSchema = z.enum([
+  "needsYou",
+  "running",
+  "failed",
+  "completed",
+]);
+export const groupDelegatedThreadUsageSchema = z.object({
+  threadId: hostThreadIdSchema,
+  parentThreadId: hostThreadIdSchema,
+  depth: positiveInteger,
+  title: z.string().optional(),
+  harnessId: harnessIdSchema,
+  status: groupDelegatedThreadUsageStatusSchema,
+  archived: z.boolean().optional(),
+  updatedAt: z.string().optional(),
+  usage: threadUsageSnapshotSchema.nullable(),
+  error: z.string().optional(),
+});
+export const groupDelegatedHarnessUsageSchema = z.object({
+  harnessId: harnessIdSchema,
+  totalCount: nonnegativeInteger,
+  activeCount: nonnegativeInteger,
+  detailCount: nonnegativeInteger,
+  totalTokens: nonnegativeInteger.nullable(),
+  inputTokens: nonnegativeInteger.optional(),
+  outputTokens: nonnegativeInteger.optional(),
+  cachedInputTokens: nonnegativeInteger.optional(),
+  isTokenLowerBound: z.boolean(),
+  maxActiveContextPercent: z.number().finite().min(0).max(100).nullable(),
+  highActiveContextCount: nonnegativeInteger,
+});
+export const groupDelegatedUsageSummarySchema = z.object({
+  totalCount: nonnegativeInteger,
+  activeCount: nonnegativeInteger,
+  detailCount: nonnegativeInteger,
+  totalTokens: nonnegativeInteger.nullable(),
+  inputTokens: nonnegativeInteger.optional(),
+  outputTokens: nonnegativeInteger.optional(),
+  cachedInputTokens: nonnegativeInteger.optional(),
+  isTokenLowerBound: z.boolean(),
+  maxActiveContextPercent: z.number().finite().min(0).max(100).nullable(),
+  highActiveContextCount: nonnegativeInteger,
+  byHarness: z.array(groupDelegatedHarnessUsageSchema),
+});
+export type GroupDelegatedThreadUsage = z.infer<typeof groupDelegatedThreadUsageSchema>;
+export type GroupDelegatedHarnessUsage = z.infer<typeof groupDelegatedHarnessUsageSchema>;
+export type GroupDelegatedUsageSummary = z.infer<typeof groupDelegatedUsageSummarySchema>;
 export const groupMemberUsageSnapshotSchema = z.object({
   memberId: groupMemberIdSchema,
   threadId: hostThreadIdSchema,
@@ -924,6 +971,8 @@ export const groupMemberUsageSnapshotSchema = z.object({
   remote: groupMemberRemoteHostSchema.optional(),
   harnessId: harnessIdSchema,
   usage: threadUsageSnapshotSchema.nullable(),
+  delegatedThreads: z.array(groupDelegatedThreadUsageSchema).optional(),
+  delegatedUsage: groupDelegatedUsageSummarySchema.optional(),
   compactSupported: z.boolean().optional(),
   running: z.boolean().optional(),
   error: z.string().optional(),

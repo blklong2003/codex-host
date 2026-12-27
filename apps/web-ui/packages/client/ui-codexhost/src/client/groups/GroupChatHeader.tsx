@@ -78,6 +78,7 @@ import type { GroupPendingDeliveryItem, GroupQueuedMessage } from "./message-que
 import { SummaryIslandToggleButton } from "../summary-island/FloatingSummaryIsland.tsx";
 import { GroupScheduleButton } from "../schedules/GroupScheduleButton.tsx";
 import { useIsMobileGroupHeader } from "./use-mobile-group-header.ts";
+import { useDelegatedUsageRefresh } from "./useDelegatedUsageRefresh.ts";
 import { useImeGuard } from "./ime-guard.ts";
 import {
   EMPTY_SENDER_FILTER,
@@ -513,6 +514,7 @@ export const GroupChatHeader = memo(function GroupChatHeader({
     () => deriveRoomDelegatedThreads(room, sessionList, sessionStatuses),
     [room, sessionList, sessionStatuses],
   );
+  useDelegatedUsageRefresh(room.roomId, delegatedThreads.items, scheduleUsageRefresh);
   const workspaceName = resolveRoomWorkspaceLabel(room, workspacesSnapshot);
   const mobileSummary = useMemo(
     () =>
@@ -1402,6 +1404,9 @@ export const GroupChatHeader = memo(function GroupChatHeader({
                 onRefresh={refreshUsage}
                 onCompactMember={handleCompactMember}
                 onJumpMemberThread={handleJumpMemberThread}
+                onOpenDelegatedThread={(threadId) =>
+                  groupStore.jumpToMemberThread(room.roomId, threadId)
+                }
                 t={t}
               />
 

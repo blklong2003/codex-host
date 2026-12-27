@@ -1673,6 +1673,7 @@ export class GroupRoomHost {
     return inspectGroupMembersUsage(
       room,
       {
+        ...usageAccess,
         inspectUsage: (member) => usageAccess.inspectUsage(member),
         isBusy: (threadId, hostId) => {
           const key = groupMemberThreadKey(hostId, threadId);

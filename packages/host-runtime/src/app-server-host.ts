@@ -216,6 +216,7 @@ import type {
   GroupMemberUsageAccess,
   InspectedGroupMemberUsage,
 } from "./group-member-usage.js";
+import { createGroupDelegatedUsageAccess } from "./group-delegated-usage-access.js";
 import {
   createOfficialGroupThread,
   GroupWakeSuperseded,
@@ -6300,6 +6301,23 @@ export class AppServerHost {
         };
       },
       isBusy,
+      ...createGroupDelegatedUsageAccess({
+        repository: this.#repository,
+        isBusy,
+        inspectUsageReply: (threadId) =>
+          this.#handleControlRequest(
+            "codexhost/thread/usage/inspect",
+            { threadId },
+            undefined,
+            "client",
+          ),
+        interactionPending: (threadId) => {
+          const external = this.#externalRuntime.get(threadId);
+          if (external !== undefined && this.#pendingDelegatedKindForExternalThread(external))
+            return true;
+          return this.#officialPendingKindForThread(threadId) !== undefined;
+        },
+      }),
       compact: async (member: GroupMember): Promise<CompactGroupMemberOutcome> => {
         if (member.hostId !== undefined) {
           return this.#remoteGroupMembers.compactMember(member);

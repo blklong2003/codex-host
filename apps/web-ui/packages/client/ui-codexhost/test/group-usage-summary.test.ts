@@ -1,10 +1,18 @@
 import { describe, expect, it } from "vitest";
-import type { GroupMember, GroupMemberUsageSnapshot } from "@codexhost/shared-contracts";
+import type {
+  GroupDelegatedThreadUsage,
+  GroupMember,
+  GroupMemberUsageSnapshot,
+} from "@codexhost/shared-contracts";
 import {
+  formatGroupTokenTotal,
   formatGroupTokens,
   formatGroupUsd,
+  resolveConsumedTokenUsage,
   resolveContextTone,
+  resolveMemberBranchTokens,
   resolveMemberContextPercent,
+  sortDelegatedUsageThreads,
   summarizeGroupUsage,
 } from "../src/client/groups/usage-summary.ts";
 
@@ -147,5 +155,211 @@ describe("group usage summary", () => {
     expect(resolveContextTone(74.9)).toBe("normal");
     expect(resolveContextTone(75)).toBe("warn");
     expect(resolveContextTone(90)).toBe("critical");
+  });
+
+  it("derives consumed tokens only from totals or input plus output and marks lower bounds precisely", () => {
+    expect(
+      resolveConsumedTokenUsage({
+        totalTokens: 500,
+        inputTokens: 900,
+        outputTokens: 100,
+      }),
+    ).toMatchObject({ totalTokens: 500, isTokenLowerBound: false });
+    expect(
+      resolveConsumedTokenUsage({
+        inputTokens: 120,
+        outputTokens: 30,
+        contextUsedTokens: 9_000,
+        contextWindowTokens: 10_000,
+      }),
+    ).toMatchObject({ totalTokens: 150, isTokenLowerBound: false });
+    expect(
+      resolveConsumedTokenUsage({ contextUsedTokens: 4_000, contextWindowTokens: 10_000 }),
+    ).toMatchObject({ totalTokens: undefined, isTokenLowerBound: true });
+    expect(resolveConsumedTokenUsage({ totalTokens: 75 }, "Partial usage warning")).toMatchObject({
+      totalTokens: 75,
+      isTokenLowerBound: false,
+    });
+    expect(resolveConsumedTokenUsage(null, "Inspection failed")).toMatchObject({
+      totalTokens: undefined,
+      isTokenLowerBound: true,
+    });
+    expect(formatGroupTokenTotal(1_250_000, true)).toBe("≥1.3M");
+    expect(formatGroupTokenTotal(undefined, true)).toBe("—");
+  });
+
+  it("aggregates direct and delegated tokens by harness while keeping mobile context fields direct-only", () => {
+    const members = [
+      { ...makeMember("22222222-2222-4222-8222-222222222221"), harnessId: "codex" },
+      { ...makeMember("22222222-2222-4222-8222-222222222222"), harnessId: "claude-code" },
+    ];
+    const snapshots = new Map<string, GroupMemberUsageSnapshot>([
+      [
+        members[0]!.memberId,
+        {
+          memberId: members[0]!.memberId,
+          threadId: members[0]!.threadId,
+          harnessId: "codex",
+          usage: {
+            totalTokens: 100,
+            inputTokens: 80,
+            outputTokens: 20,
+            cachedInputTokens: 30,
+            contextUsedTokens: 40,
+            contextWindowTokens: 100,
+          },
+          delegatedUsage: {
+            totalCount: 2,
+            activeCount: 1,
+            detailCount: 2,
+            totalTokens: 200,
+            inputTokens: 150,
+            outputTokens: 50,
+            cachedInputTokens: 10,
+            isTokenLowerBound: false,
+            maxActiveContextPercent: 78,
+            highActiveContextCount: 1,
+            byHarness: [
+              {
+                harnessId: "deepseek-harness",
+                totalCount: 2,
+                activeCount: 1,
+                detailCount: 2,
+                totalTokens: 200,
+                inputTokens: 150,
+                outputTokens: 50,
+                cachedInputTokens: 10,
+                isTokenLowerBound: false,
+                maxActiveContextPercent: 78,
+                highActiveContextCount: 1,
+              },
+            ],
+          },
+        },
+      ],
+      [
+        members[1]!.memberId,
+        {
+          memberId: members[1]!.memberId,
+          threadId: members[1]!.threadId,
+          harnessId: "claude-code",
+          usage: {
+            totalTokens: 300,
+            inputTokens: 200,
+            outputTokens: 100,
+            cachedInputTokens: 20,
+          },
+        },
+      ],
+    ]);
+
+    const summary = summarizeGroupUsage(members, snapshots);
+    expect(summary.totalTokens).toBe(600);
+    expect(summary.inputTokens).toBe(430);
+    expect(summary.outputTokens).toBe(170);
+    expect(summary.cachedInputTokens).toBe(60);
+    expect(summary.byHarness.map(({ harnessId, totalTokens }) => [harnessId, totalTokens])).toEqual(
+      [
+        ["claude-code", 300],
+        ["deepseek-harness", 200],
+        ["codex", 100],
+      ],
+    );
+    expect(summary.delegatedCount).toBe(2);
+    expect(summary.delegatedActiveCount).toBe(1);
+    // Existing mobile-facing fields stay direct-only.
+    expect(summary.maxContextPercent).toBe(40);
+    expect(summary.highContextCount).toBe(0);
+    // Desktop-facing fields include active delegated sessions.
+    expect(summary.maxActiveContextPercent).toBe(78);
+    expect(summary.maxActiveContextTone).toBe("warn");
+    expect(summary.activeHighContextCount).toBe(1);
+  });
+
+  it("merges member branch tokens and preserves direct/delegated splits", () => {
+    const snapshot: GroupMemberUsageSnapshot = {
+      memberId: "22222222-2222-4222-8222-222222222221",
+      threadId: "thread-member",
+      harnessId: "codex" as GroupMemberUsageSnapshot["harnessId"],
+      usage: { totalTokens: 100, inputTokens: 80, outputTokens: 20 },
+      delegatedUsage: {
+        totalCount: 1,
+        activeCount: 0,
+        detailCount: 1,
+        totalTokens: 200,
+        inputTokens: 150,
+        outputTokens: 50,
+        isTokenLowerBound: true,
+        maxActiveContextPercent: null,
+        highActiveContextCount: 0,
+        byHarness: [],
+      },
+    };
+    expect(resolveMemberBranchTokens(snapshot)).toMatchObject({
+      totalTokens: 300,
+      directTotalTokens: 100,
+      delegatedTotalTokens: 200,
+      inputTokens: 230,
+      outputTokens: 70,
+      isTokenLowerBound: true,
+    });
+  });
+
+  it("orders nested delegated threads parent-before-child by subtree status and recency", () => {
+    const harnessId = "deepseek-harness" as GroupDelegatedThreadUsage["harnessId"];
+    const threads: GroupDelegatedThreadUsage[] = [
+      {
+        threadId: "branch-a",
+        parentThreadId: "member-thread",
+        depth: 1,
+        harnessId,
+        status: "completed",
+        updatedAt: "2026-12-27T01:00:00.000Z",
+        usage: null,
+      },
+      {
+        threadId: "branch-a-child",
+        parentThreadId: "branch-a",
+        depth: 2,
+        harnessId,
+        status: "completed",
+        updatedAt: "2026-12-27T04:00:00.000Z",
+        usage: null,
+      },
+      {
+        threadId: "branch-b",
+        parentThreadId: "member-thread",
+        depth: 1,
+        harnessId,
+        status: "completed",
+        updatedAt: "2026-12-27T02:00:00.000Z",
+        usage: null,
+      },
+      {
+        threadId: "branch-b-child",
+        parentThreadId: "branch-b",
+        depth: 2,
+        harnessId,
+        status: "running",
+        updatedAt: "2026-12-27T03:00:00.000Z",
+        usage: null,
+      },
+      {
+        threadId: "branch-c",
+        parentThreadId: "member-thread",
+        depth: 1,
+        harnessId,
+        status: "failed",
+        updatedAt: "2026-12-27T00:30:00.000Z",
+        usage: null,
+      },
+    ];
+    expect(sortDelegatedUsageThreads(threads).map((entry) => entry.threadId)).toEqual([
+      "branch-b",
+      "branch-b-child",
+      "branch-c",
+      "branch-a",
+      "branch-a-child",
+    ]);
   });
 });
