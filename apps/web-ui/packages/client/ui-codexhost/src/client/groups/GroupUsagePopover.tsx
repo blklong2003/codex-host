@@ -13,6 +13,7 @@ import {
   formatGroupTokenTotal,
   formatGroupTokens,
   GROUP_CONTEXT_WARN_PERCENT,
+  resolveCacheHitRatePercent,
   resolveContextTone,
   resolveMemberContextPercent,
   resolveMemberBranchTokens,
@@ -79,12 +80,17 @@ function tokenBreakdownLabel(
     readonly inputTokens?: number | undefined;
     readonly outputTokens?: number | undefined;
     readonly cachedInputTokens?: number | undefined;
+    readonly cacheHitInputTokens?: number | undefined;
   },
 ): string {
+  const cacheRate = resolveCacheHitRatePercent(
+    values.cachedInputTokens,
+    values.cacheHitInputTokens,
+  );
   return t("usage.tokenBreakdown", {
     input: optionalTokens(values.inputTokens),
+    cacheRate: cacheRate !== undefined ? formatGroupPercent(cacheRate) : "—",
     output: optionalTokens(values.outputTokens),
-    cached: optionalTokens(values.cachedInputTokens),
   });
 }
 
@@ -123,7 +129,10 @@ export const GroupUsagePopover = memo(function GroupUsagePopover({
             tokens: groupTokensText,
           })
         : t("usage.triggerTooltipDefault");
-  const topTokenTooltip = tokenBreakdownLabel(t, summary);
+  const hasTopBreakdown =
+    summary.inputTokens !== undefined ||
+    summary.outputTokens !== undefined ||
+    summary.cachedInputTokens !== undefined;
 
   const handleToggle = (): void => {
     setOpen((prev) => {
@@ -189,12 +198,15 @@ export const GroupUsagePopover = memo(function GroupUsagePopover({
         </div>
 
         <div className={css.summaryStrip} data-group-usage-summary="">
-          <span className={css.summaryLabel}>{t("usage.totalTokensLabel")}</span>
-          <Tooltip label={topTokenTooltip} side="top" align="end">
+          <div className={css.summaryTopRow}>
+            <span className={css.summaryLabel}>{t("usage.totalTokensLabel")}</span>
             <span className={css.summaryCostValue} data-group-usage-total-tokens="">
               {groupTokensText}
             </span>
-          </Tooltip>
+          </div>
+          {hasTopBreakdown && (
+            <div className={css.summaryDetail}>{tokenBreakdownLabel(t, summary)}</div>
+          )}
         </div>
 
         {error !== null && (

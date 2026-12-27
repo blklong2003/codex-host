@@ -857,7 +857,7 @@
   "usage.popoverTitle": "上下文与用量",
   "usage.pricedMembersNote": "{priced}/{total} 位成员已计价",
   "usage.refresh": "刷新用量",
-  "usage.tokenBreakdown": "输入 {input} · 输出 {output} · 缓存 {cached}",
+  "usage.tokenBreakdown": "输入 {input} · 缓存 {cacheRate} · 输出 {output}",
   "usage.totalCostLabel": "群员总金额",
   "usage.totalTokensLabel": "群总消耗 Token",
   "usage.triggerFallback": "用量",

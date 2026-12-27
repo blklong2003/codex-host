@@ -19,6 +19,7 @@ import {
   formatGroupPercent,
   formatGroupTokenTotal,
   formatGroupTokens,
+  resolveCacheHitRatePercent,
   resolveConsumedTokenUsage,
   resolveContextTone,
   resolveMemberContextPercent,
@@ -69,12 +70,17 @@ function tokenBreakdownLabel(
     readonly inputTokens?: number | undefined;
     readonly outputTokens?: number | undefined;
     readonly cachedInputTokens?: number | undefined;
+    readonly cacheHitInputTokens?: number | undefined;
   },
 ): string {
+  const cacheRate = resolveCacheHitRatePercent(
+    tokens.cachedInputTokens,
+    tokens.cacheHitInputTokens,
+  );
   return t("usage.tokenBreakdown", {
     input: optionalTokens(tokens.inputTokens),
+    cacheRate: cacheRate !== undefined ? formatGroupPercent(cacheRate) : "—",
     output: optionalTokens(tokens.outputTokens),
-    cached: optionalTokens(tokens.cachedInputTokens),
   });
 }
 
@@ -107,7 +113,7 @@ function DelegatedThreadRow({
   const tone = active ? resolveContextTone(contextPct) : "normal";
   const statusText = t(`subsessions.status.${entry.status}`);
   const title = entry.title?.trim() || shortThreadLabel(entry.threadId);
-  const tokens = resolveConsumedTokenUsage(entry.usage, entry.error);
+  const tokens = resolveConsumedTokenUsage(entry.usage, entry.error, entry.harnessId);
   const tokensText =
     entry.usage?.contextUsedTokens !== undefined && entry.usage?.contextWindowTokens !== undefined
       ? `${formatGroupTokens(entry.usage.contextUsedTokens)} / ${formatGroupTokens(entry.usage.contextWindowTokens)}`

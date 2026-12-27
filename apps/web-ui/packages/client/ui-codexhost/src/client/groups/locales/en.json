@@ -857,7 +857,7 @@
   "usage.popoverTitle": "Context & Usage",
   "usage.pricedMembersNote": "{priced}/{total} members priced",
   "usage.refresh": "Refresh usage",
-  "usage.tokenBreakdown": "Input {input} · Output {output} · Cached {cached}",
+  "usage.tokenBreakdown": "Input {input} · Cache {cacheRate} · Output {output}",
   "usage.totalCostLabel": "Total member cost",
   "usage.totalTokensLabel": "Group total tokens",
   "usage.triggerFallback": "Usage",

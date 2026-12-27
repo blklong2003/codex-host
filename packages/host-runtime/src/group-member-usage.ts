@@ -93,11 +93,39 @@ function consumedTokensOf(usage: ThreadUsageSnapshot | null | undefined): number
   return Number.isFinite(total) ? Math.max(0, total) : undefined;
 }
 
+function normalizeTokenUsage(
+  harnessId: string,
+  usage: ThreadUsageSnapshot | null | undefined,
+): ThreadUsageSnapshot | null | undefined {
+  if (!usage || usage.totalTokens !== undefined) return usage;
+  if (
+    usage.inputTokens === undefined &&
+    usage.cachedInputTokens === undefined &&
+    usage.cacheWriteInputTokens === undefined &&
+    usage.outputTokens === undefined
+  ) {
+    return usage;
+  }
+  const rawInput = usage.inputTokens ?? 0;
+  const cachedInput = usage.cachedInputTokens ?? 0;
+  const cacheWriteInput = usage.cacheWriteInputTokens ?? 0;
+  if (harnessId !== "deepseek-harness" && cachedInput + cacheWriteInput <= rawInput) {
+    return usage;
+  }
+  const inputTokens = rawInput + cachedInput + cacheWriteInput;
+  return {
+    ...usage,
+    inputTokens,
+    totalTokens: inputTokens + (usage.outputTokens ?? 0),
+  };
+}
+
 interface TokenTotals {
   totalTokens: number | undefined;
   inputTokens: number | undefined;
   outputTokens: number | undefined;
   cachedInputTokens: number | undefined;
+  cacheHitInputTokens: number | undefined;
   isTokenLowerBound: boolean;
 }
 
@@ -107,6 +135,7 @@ function emptyTokenTotals(): TokenTotals {
     inputTokens: undefined,
     outputTokens: undefined,
     cachedInputTokens: undefined,
+    cacheHitInputTokens: undefined,
     isTokenLowerBound: false,
   };
 }
@@ -118,6 +147,7 @@ function addTokenTotals(
     readonly inputTokens?: number | undefined;
     readonly outputTokens?: number | undefined;
     readonly cachedInputTokens?: number | undefined;
+    readonly cacheHitInputTokens?: number | undefined;
     readonly isTokenLowerBound?: boolean | undefined;
   },
 ): void {
@@ -133,21 +163,29 @@ function addTokenTotals(
   if (source.cachedInputTokens !== undefined) {
     target.cachedInputTokens = (target.cachedInputTokens ?? 0) + source.cachedInputTokens;
   }
+  if (source.cacheHitInputTokens !== undefined) {
+    target.cacheHitInputTokens = (target.cacheHitInputTokens ?? 0) + source.cacheHitInputTokens;
+  }
   if (source.isTokenLowerBound === true) target.isTokenLowerBound = true;
 }
 
 function tokenTotalsOfUsage(
   usage: ThreadUsageSnapshot | null | undefined,
   error: string | undefined,
+  harnessId: string,
 ): TokenTotals {
-  const totalTokens = consumedTokensOf(usage);
+  const normalizedUsage = normalizeTokenUsage(harnessId, usage);
+  const totalTokens = consumedTokensOf(normalizedUsage);
   return {
     totalTokens,
-    inputTokens: usage?.inputTokens,
-    outputTokens: usage?.outputTokens,
-    cachedInputTokens: usage?.cachedInputTokens,
+    inputTokens: normalizedUsage?.inputTokens,
+    outputTokens: normalizedUsage?.outputTokens,
+    cachedInputTokens: normalizedUsage?.cachedInputTokens,
+    cacheHitInputTokens:
+      normalizedUsage?.cachedInputTokens !== undefined ? normalizedUsage.inputTokens : undefined,
     isTokenLowerBound:
-      totalTokens === undefined && ((usage?.contextUsedTokens ?? 0) > 0 || error !== undefined),
+      totalTokens === undefined &&
+      ((normalizedUsage?.contextUsedTokens ?? 0) > 0 || error !== undefined),
   };
 }
 
@@ -158,6 +196,9 @@ function tokenSummaryFields(totals: TokenTotals) {
     ...(totals.outputTokens !== undefined ? { outputTokens: totals.outputTokens } : {}),
     ...(totals.cachedInputTokens !== undefined
       ? { cachedInputTokens: totals.cachedInputTokens }
+      : {}),
+    ...(totals.cacheHitInputTokens !== undefined
+      ? { cacheHitInputTokens: totals.cacheHitInputTokens }
       : {}),
     isTokenLowerBound: totals.isTokenLowerBound,
   };
@@ -376,7 +417,9 @@ async function buildDelegatedSnapshots(
     const sortKey = Number.isFinite(updatedMs) ? updatedMs : 0;
     const title = summary?.title;
     const archived = summary?.archived;
-    const contextPercent = contextPercentOf(inspected.usage);
+    const normalizedUsage =
+      normalizeTokenUsage(item.relation.targetHarnessId, inspected.usage) ?? null;
+    const contextPercent = contextPercentOf(normalizedUsage);
     const detail: DelegatedDetail = {
       threadId,
       parentThreadId: item.relation.parentHostThreadId,
@@ -386,7 +429,7 @@ async function buildDelegatedSnapshots(
       status,
       ...(archived !== undefined ? { archived } : {}),
       ...(updatedAt !== undefined ? { updatedAt } : {}),
-      usage: inspected.usage ?? null,
+      usage: normalizedUsage,
       ...(inspected.error !== undefined ? { error: inspected.error } : {}),
       sortKey,
       active: status === "needsYou" || status === "running",
@@ -414,7 +457,7 @@ async function buildDelegatedSnapshots(
     let maxActiveContextPercent: number | undefined;
     let highActiveContextCount = 0;
     for (const row of all) {
-      const rowTokens = tokenTotalsOfUsage(row.usage, row.error);
+      const rowTokens = tokenTotalsOfUsage(row.usage, row.error, row.harnessId);
       addTokenTotals(summaryTokens, rowTokens);
       let group = groups.get(row.harnessId);
       if (group === undefined) {
@@ -544,7 +587,7 @@ export async function inspectGroupMembersUsage(
             threadId: member.threadId,
             ...(member.hostId !== undefined ? { hostId: member.hostId } : {}),
             harnessId: member.harnessId,
-            usage: inspected.usage,
+            usage: normalizeTokenUsage(member.harnessId, inspected.usage) ?? null,
             ...(inspected.compactSupported !== undefined
               ? { compactSupported: inspected.compactSupported }
               : {}),

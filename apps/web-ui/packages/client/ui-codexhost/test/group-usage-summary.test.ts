@@ -8,6 +8,7 @@ import {
   formatGroupTokenTotal,
   formatGroupTokens,
   formatGroupUsd,
+  resolveCacheHitRatePercent,
   resolveConsumedTokenUsage,
   resolveContextTone,
   resolveMemberBranchTokens,
@@ -186,6 +187,128 @@ describe("group usage summary", () => {
     });
     expect(formatGroupTokenTotal(1_250_000, true)).toBe("≥1.3M");
     expect(formatGroupTokenTotal(undefined, true)).toBe("—");
+  });
+
+  it("normalizes split DeepSeek cache buckets without double-counting inclusive harnesses", () => {
+    const split = {
+      inputTokens: 100,
+      cachedInputTokens: 80,
+      cacheWriteInputTokens: 20,
+      outputTokens: 10,
+    };
+    expect(resolveConsumedTokenUsage(split, undefined, "deepseek-harness")).toMatchObject({
+      inputTokens: 200,
+      totalTokens: 210,
+      cachedInputTokens: 80,
+      cacheHitInputTokens: 200,
+    });
+    expect(resolveConsumedTokenUsage(split, undefined, "codex")).toMatchObject({
+      inputTokens: 100,
+      totalTokens: 110,
+      cachedInputTokens: 80,
+      cacheHitInputTokens: 100,
+    });
+    expect(
+      resolveConsumedTokenUsage(
+        {
+          inputTokens: 1_000,
+          cachedInputTokens: 400,
+          cacheWriteInputTokens: 50,
+          outputTokens: 50,
+        },
+        undefined,
+        "antigravity",
+      ),
+    ).toMatchObject({ inputTokens: 1_000, totalTokens: 1_050, cacheHitInputTokens: 1_000 });
+    expect(
+      resolveConsumedTokenUsage(
+        { inputTokens: 100, cachedInputTokens: 120, outputTokens: 5 },
+        undefined,
+        "claude-code",
+      ),
+    ).toMatchObject({ inputTokens: 220, totalTokens: 225, cacheHitInputTokens: 220 });
+    expect(
+      resolveConsumedTokenUsage(
+        { totalTokens: 50, inputTokens: 10, cachedInputTokens: 90 },
+        undefined,
+        "deepseek-harness",
+      ),
+    ).toMatchObject({ inputTokens: 10, totalTokens: 50, cacheHitInputTokens: 10 });
+  });
+
+  it("computes cache hit rate only over inputs that report cached tokens", () => {
+    expect(resolveCacheHitRatePercent(undefined, 100)).toBeUndefined();
+    expect(resolveCacheHitRatePercent(50, undefined)).toBeUndefined();
+    expect(resolveCacheHitRatePercent(50, 0)).toBeUndefined();
+    expect(resolveCacheHitRatePercent(50, 100)).toBe(50);
+    expect(resolveCacheHitRatePercent(120, 100)).toBe(100);
+    expect(resolveCacheHitRatePercent(-1, 100)).toBe(0);
+
+    const members = [
+      { ...makeMember("22222222-2222-4222-8222-222222222323"), harnessId: "deepseek-harness" },
+      { ...makeMember("22222222-2222-4222-8222-222222222324"), harnessId: "codex" },
+      { ...makeMember("22222222-2222-4222-8222-222222222325"), harnessId: "antigravity" },
+    ];
+    const snapshots = new Map<string, GroupMemberUsageSnapshot>([
+      [
+        members[0]!.memberId,
+        {
+          memberId: members[0]!.memberId,
+          threadId: members[0]!.threadId,
+          harnessId: "deepseek-harness",
+          usage: {
+            inputTokens: 100,
+            cachedInputTokens: 80,
+            cacheWriteInputTokens: 20,
+            outputTokens: 10,
+          },
+        },
+      ],
+      [
+        members[1]!.memberId,
+        {
+          memberId: members[1]!.memberId,
+          threadId: members[1]!.threadId,
+          harnessId: "codex",
+          usage: {
+            totalTokens: 1_100,
+            inputTokens: 1_000,
+            cachedInputTokens: 800,
+            outputTokens: 100,
+          },
+        },
+      ],
+      [
+        members[2]!.memberId,
+        {
+          memberId: members[2]!.memberId,
+          threadId: members[2]!.threadId,
+          harnessId: "antigravity",
+          usage: { totalTokens: 550, inputTokens: 500, outputTokens: 50 },
+        },
+      ],
+    ]);
+    const summary = summarizeGroupUsage(members, snapshots);
+    expect(summary).toMatchObject({
+      totalTokens: 1_860,
+      inputTokens: 1_700,
+      outputTokens: 160,
+      cachedInputTokens: 880,
+      cacheHitInputTokens: 1_200,
+    });
+    expect(
+      resolveCacheHitRatePercent(summary.cachedInputTokens, summary.cacheHitInputTokens),
+    ).toBeCloseTo(73.33, 2);
+    expect(
+      summary.byHarness.find((entry) => entry.harnessId === "deepseek-harness")
+        ?.cacheHitInputTokens,
+    ).toBe(200);
+    expect(
+      summary.byHarness.find((entry) => entry.harnessId === "codex")?.cacheHitInputTokens,
+    ).toBe(1_000);
+    expect(
+      summary.byHarness.find((entry) => entry.harnessId === "antigravity")?.cacheHitInputTokens,
+    ).toBeUndefined();
   });
 
   it("aggregates direct and delegated tokens by harness while keeping mobile context fields direct-only", () => {

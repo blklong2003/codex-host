@@ -378,6 +378,94 @@ describe("group-member-usage", () => {
     });
   });
 
+  it("normalizes split DeepSeek cache buckets and isolates the cache-hit input denominator", async () => {
+    const room = makeRoom();
+    room.members[0]!.harnessId = "deepseek-harness";
+    const dshUsage = {
+      inputTokens: 100,
+      cachedInputTokens: 120,
+      cacheWriteInputTokens: 20,
+      outputTokens: 10,
+    };
+    const access: GroupMemberUsageAccess = {
+      inspectUsage: async (member) =>
+        member.memberId === MEMBER_CODEX_ID
+          ? { usage: dshUsage, compactSupported: true }
+          : { usage: { totalTokens: 1 }, compactSupported: true },
+      isBusy: () => false,
+      compact: vi.fn(),
+      listDelegations: async () => [
+        {
+          parentHostThreadId: "thread-codex-1",
+          childHostThreadId: "dsh-split",
+          targetHarnessId: "deepseek-harness",
+          status: "completed",
+        },
+        {
+          parentHostThreadId: "thread-codex-1",
+          childHostThreadId: "codex-inclusive",
+          targetHarnessId: "codex",
+          status: "completed",
+        },
+        {
+          parentHostThreadId: "thread-codex-1",
+          childHostThreadId: "antigravity-plain",
+          targetHarnessId: "antigravity",
+          status: "completed",
+        },
+      ],
+      inspectDelegatedThreadUsage: async (threadId) => {
+        if (threadId === "dsh-split") return { usage: dshUsage, running: false };
+        if (threadId === "codex-inclusive") {
+          return {
+            usage: { inputTokens: 1_000, cachedInputTokens: 800, outputTokens: 100 },
+            running: false,
+          };
+        }
+        return { usage: { inputTokens: 500, outputTokens: 50 }, running: false };
+      },
+    };
+    const result = await inspectGroupMembersUsage(room, access);
+    const lead = result.members.find((member) => member.memberId === MEMBER_CODEX_ID)!;
+    expect(lead.usage).toMatchObject({
+      inputTokens: 240,
+      cachedInputTokens: 120,
+      cacheWriteInputTokens: 20,
+      totalTokens: 250,
+    });
+    const details = new Map(lead.delegatedThreads?.map((entry) => [entry.threadId, entry]));
+    expect(details.get("dsh-split")?.usage).toMatchObject({
+      inputTokens: 240,
+      cachedInputTokens: 120,
+      totalTokens: 250,
+    });
+    expect(details.get("codex-inclusive")?.usage).toMatchObject({
+      inputTokens: 1_000,
+      cachedInputTokens: 800,
+    });
+    expect(details.get("codex-inclusive")?.usage?.totalTokens).toBeUndefined();
+    expect(details.get("antigravity-plain")?.usage).toMatchObject({
+      inputTokens: 500,
+    });
+    expect(details.get("antigravity-plain")?.usage?.totalTokens).toBeUndefined();
+    expect(lead.delegatedUsage).toMatchObject({
+      totalTokens: 1_900,
+      inputTokens: 1_740,
+      outputTokens: 160,
+      cachedInputTokens: 920,
+      cacheHitInputTokens: 1_240,
+    });
+    const byHarness = lead.delegatedUsage?.byHarness ?? [];
+    expect(
+      byHarness.find((group) => group.harnessId === "deepseek-harness")?.cacheHitInputTokens,
+    ).toBe(240);
+    expect(byHarness.find((group) => group.harnessId === "codex")?.cacheHitInputTokens).toBe(1_000);
+    expect(
+      byHarness.find((group) => group.harnessId === "antigravity")?.cacheHitInputTokens,
+    ).toBeUndefined();
+    expect(() => jsonValueSchema.parse(result)).not.toThrow();
+  });
+
   it("prioritizes pending interaction and live running over persisted failed and running state", async () => {
     const room = makeRoom();
     const access: GroupMemberUsageAccess = {

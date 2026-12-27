@@ -89,6 +89,7 @@ function makeSheetProps(
       inputTokens: undefined,
       outputTokens: undefined,
       cachedInputTokens: undefined,
+      cacheHitInputTokens: undefined,
       isTokenLowerBound: false,
       byHarness: [],
       maxActiveContextPercent: undefined,
